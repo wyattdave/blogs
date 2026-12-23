@@ -268,6 +268,20 @@
       line-height: 1.65;
     }
 
+    .archive-excerpt {
+      margin: 0 0 14px;
+      padding-inline-start: 12px;
+      border-inline-start: 2px solid currentColor;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    .archive-excerpt cite {
+      display: block;
+      margin-top: 6px;
+      font-size: 0.85em;
+    }
+
     .msg-body p {
       margin: 0 0 10px;
     }
@@ -468,7 +482,7 @@
         <div class="quick-row">
           <button type="button" class="quick-chip" data-quick-prompt="Power Automate exception handling best practices">Exception handling in flows</button>
           <button type="button" class="quick-chip" data-quick-prompt="When should I use Child Agents in Copilot Studio?">Copilot Studio Child Agents</button>
-          <button type="button" class="quick-chip" data-quick-prompt="How do I manage Copilot Credit consumption?">Copilot Credit costs</button>
+          <button type="button" class="quick-chip" data-quick-prompt="How do I manage Copilot Credit consumption in Copilot Studio?">Copilot Credit costs</button>
         </div>
       </section>
     </main>
@@ -524,7 +538,6 @@
       const eEmptyState = document.getElementById('emptyState');
       const eArchiveSub = document.getElementById('archiveSub');
 
-      let aHistory = [];
       let bBusy = false;
 
       const escapeHtml = (sInput) =>
@@ -612,10 +625,10 @@
         eInstallBtn.disabled = bNext;
       };
 
-      const appendMessage = (sRole, sMarkdown, aSources = []) => {
+      const appendMessage = (sRole, sMarkdown, aSources = [], aExcerpts = []) => {
         eEmptyState.hidden = true;
         const eMsg = document.createElement('article');
-        eMsg.className = 'msg msg-' + sRole;
+        eMsg.className = 'msg msg-' + (sRole === 'install' ? 'assistant' : sRole);
 
         const eRole = document.createElement('div');
         eRole.className = 'msg-role';
@@ -623,7 +636,28 @@
 
         const eBody = document.createElement('div');
         eBody.className = 'msg-body';
-        eBody.innerHTML = renderMarkdown(sMarkdown);
+        eBody.textContent = sMarkdown;
+        eBody.style.whiteSpace = 'pre-wrap';
+        if (sRole === 'install') {
+          eBody.style.whiteSpace = '';
+          eBody.innerHTML = renderMarkdown(sMarkdown);
+        }
+
+
+        if (aExcerpts.length > 0) {
+          eBody.replaceChildren(...aExcerpts.map((excerpt) => {
+            const quote = document.createElement('blockquote');
+            quote.className = 'archive-excerpt';
+            quote.textContent = excerpt.text;
+            const source = aSources.find((item) => item.id === excerpt.sourceId);
+            if (source) {
+              const attribution = document.createElement('cite');
+              attribution.textContent = source.title;
+              quote.appendChild(attribution);
+            }
+            return quote;
+          }));
+        }
 
         eMsg.appendChild(eRole);
         eMsg.appendChild(eBody);
@@ -680,7 +714,7 @@
           const eTyping = appendTyping();
           await delayMs(480);
           eTyping.remove();
-          appendMessage('assistant', INSTALL_REPLY_MARKDOWN, [
+          appendMessage('install', INSTALL_REPLY_MARKDOWN, [
             { title: '@wyattdave/blogs on npm', url: NPM_PACKAGE_URL },
           ]);
         } finally {
@@ -704,7 +738,6 @@
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               message: sQuestion,
-              history: aHistory.slice(-4),
             }),
           });
 
@@ -719,12 +752,7 @@
             return;
           }
 
-          appendMessage('assistant', oData.answer || 'No response returned.', oData.sources || []);
-          aHistory.push({ role: 'user', content: sQuestion });
-          aHistory.push({ role: 'assistant', content: oData.answer || '' });
-          if (aHistory.length > 8) {
-            aHistory = aHistory.slice(-8);
-          }
+          appendMessage('assistant', oData.answer || 'No response returned.', oData.sources || [], oData.excerpts || []);
         } catch {
           eTyping.remove();
           appendMessage(
@@ -773,7 +801,6 @@
 
       eResetBtn.addEventListener('click', () => {
         if (bBusy) return;
-        aHistory = [];
         Array.from(eFeed.querySelectorAll('.msg')).forEach((eNode) => eNode.remove());
         eEmptyState.hidden = false;
       });

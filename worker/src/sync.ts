@@ -1,3 +1,4 @@
+import { ARCHIVE_AUTHOR, isPlatformArticle } from './scope';
 import type {
   DevToArticleDetail,
   DevToArticleSummary,
@@ -5,22 +6,14 @@ import type {
   SyncRunResult,
 } from './types';
 
-const DEFAULT_USERNAME = 'wyattdave';
 const DEFAULT_USER_AGENT = 'wyattdave-blog-bot/1.0';
 const DEFAULT_BATCH_LIMIT = 12;
-const DEFAULT_INDEX_MODEL = '@cf/meta/llama-3.2-3b-instruct';
 const FETCH_DELAY_MS = 350;
-const MAX_MARKDOWN_FOR_ENRICHMENT = 10000;
 
 interface StoredSyncStamp {
   id: number;
   published_at: string;
   edited_at: string | null;
-}
-
-interface EnrichmentOutput {
-  summary: string;
-  keywords: string[];
 }
 
 export const delayMilliseconds = (iMilliseconds: number): Promise<void> =>
@@ -39,20 +32,6 @@ export const normalizeTagList = (oTagInput: string[] | string | undefined): stri
       .filter(Boolean);
   }
   return [];
-};
-
-export const cleanMarkdownForEnrichment = (sMarkdown: string): string => {
-  const sWithoutImages = sMarkdown
-    .replace(/!\[([^\]]*)\]\([^)]+\)/g, (_, sAlt: string) => (sAlt ? `[Image: ${sAlt}]` : ''))
-    .replace(/<img\b[^>]*>/gi, '')
-    .replace(/\r\n/g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-
-  if (sWithoutImages.length <= MAX_MARKDOWN_FOR_ENRICHMENT) {
-    return sWithoutImages;
-  }
-  return `${sWithoutImages.slice(0, MAX_MARKDOWN_FOR_ENRICHMENT)}\n\n[Truncated for summary generation]`;
 };
 
 export const hasArticleChanged = (
@@ -124,14 +103,21 @@ export const fetchRemoteArticleList = async (
   sUsername: string,
   sUserAgent: string
 ): Promise<DevToArticleSummary[]> => {
-  const sUrl = `https://dev.to/api/articles?username=${encodeURIComponent(sUsername)}&per_page=1000`;
-  const oResponse = await fetchWithRetry(sUrl, sUserAgent);
-  const aArticles = (await oResponse.json()) as unknown;
-
-  if (!Array.isArray(aArticles)) {
-    throw new Error('Unexpected Dev.to article list response format.');
+  const pageSize = 1000;
+  const articles: DevToArticleSummary[] = [];
+  for (let page = 1; ; page += 1) {
+    const url = `https://dev.to/api/articles?username=${encodeURIComponent(sUsername)}&per_page=${pageSize}&page=${page}`;
+    const response = await fetchWithRetry(url, sUserAgent);
+    const batch: unknown = await response.json();
+    if (!Array.isArray(batch) || !batch.every((article) => Number.isInteger(article?.id) &&
+        typeof article.title === 'string' && typeof article.url === 'string' &&
+        article.user?.username === sUsername)) {
+      throw new Error('Unexpected Dev.to article list response format.');
+    }
+    articles.push(...batch);
+    if (batch.length < pageSize) return articles;
+    await delayMilliseconds(FETCH_DELAY_MS);
   }
-  return aArticles as DevToArticleSummary[];
 };
 
 export const fetchRemoteArticleDetail = async (
@@ -165,90 +151,6 @@ export const extractAiText = (oAiResult: unknown): string => {
   return '';
 };
 
-export const parseEnrichmentJson = (
-  sRawResponse: string,
-  sFallbackDescription: string,
-  aFallbackTags: string[]
-): EnrichmentOutput => {
-  const sTrimmed = sRawResponse.trim();
-  const sCleaned = sTrimmed
-    .replace(/^```(?:json)?\s*/i, '')
-    .replace(/\s*```$/i, '')
-    .trim();
-
-  const iStart = sCleaned.indexOf('{');
-  const iEnd = sCleaned.lastIndexOf('}');
-  const sJsonSlice = iStart >= 0 && iEnd > iStart ? sCleaned.slice(iStart, iEnd + 1) : sCleaned;
-
-  try {
-    const oParsed = JSON.parse(sJsonSlice) as { summary?: unknown; keywords?: unknown };
-    const sSummary =
-      typeof oParsed.summary === 'string' && oParsed.summary.trim().length > 0
-        ? oParsed.summary.trim()
-        : sFallbackDescription.trim();
-
-    const aKeywords = Array.isArray(oParsed.keywords)
-      ? oParsed.keywords
-          .filter((oItem): oItem is string => typeof oItem === 'string')
-          .map((sKeyword) => sKeyword.trim())
-          .filter(Boolean)
-          .slice(0, 18)
-      : aFallbackTags;
-
-    return {
-      summary: sSummary,
-      keywords: aKeywords.length > 0 ? aKeywords : aFallbackTags,
-    };
-  } catch {
-    return {
-      summary: sFallbackDescription.trim(),
-      keywords: aFallbackTags,
-    };
-  }
-};
-
-const enrichArticleWithAi = async (
-  oEnv: Env,
-  oArticle: DevToArticleDetail,
-  aTags: string[]
-): Promise<EnrichmentOutput> => {
-  const sModel = oEnv.INDEX_MODEL || DEFAULT_INDEX_MODEL;
-  const sCleanedBody = cleanMarkdownForEnrichment(oArticle.body_markdown || '');
-
-  const sSystemPrompt = [
-    'You are a technical indexing assistant for David Wyatt (wyattdave) Power Platform blog posts.',
-    'Return ONLY valid JSON with exact keys "summary" and "keywords".',
-    '"summary": 2-3 concise technical sentences explaining the problem solved and key takeaways.',
-    '"keywords": an array of 10-15 specific search terms, connectors, Power Automate actions, Power Apps functions, Copilot Studio concepts, Dataverse tables, or formulas covered in the post.',
-    'Do not wrap the JSON in markdown fences or add extra commentary.',
-  ].join(' ');
-
-  const sUserPrompt = [
-    `Title: ${oArticle.title}`,
-    `Tags: ${aTags.join(', ')}`,
-    'Markdown Body:',
-    sCleanedBody,
-  ].join('\n');
-
-  try {
-    const oAiResult = await oEnv.AI.run(sModel as keyof AiModels, {
-      messages: [
-        { role: 'system', content: sSystemPrompt },
-        { role: 'user', content: sUserPrompt },
-      ],
-      max_tokens: 450,
-      temperature: 0.1,
-    });
-    const sRawText = extractAiText(oAiResult);
-    return parseEnrichmentJson(sRawText, oArticle.description || oArticle.title, aTags);
-  } catch {
-    return {
-      summary: (oArticle.description || oArticle.title).trim(),
-      keywords: aTags,
-    };
-  }
-};
-
 const loadStoredSyncStamps = async (oDb: D1Database): Promise<Map<number, StoredSyncStamp>> => {
   const oQuery = await oDb
     .prepare('SELECT id, published_at, edited_at FROM articles')
@@ -264,11 +166,9 @@ const loadStoredSyncStamps = async (oDb: D1Database): Promise<Map<number, Stored
 const upsertArticleRecord = async (
   oDb: D1Database,
   oArticle: DevToArticleDetail,
-  aTags: string[],
-  oEnrichment: EnrichmentOutput
+  aTags: string[]
 ): Promise<void> => {
   const sTags = aTags.join(', ');
-  const sKeywords = oEnrichment.keywords.join(', ');
   const sIndexedAt = new Date().toISOString();
 
   await oDb
@@ -299,8 +199,8 @@ const upsertArticleRecord = async (
       sTags,
       oArticle.published_timestamp || '',
       oArticle.edited_at || null,
-      oEnrichment.summary,
-      sKeywords,
+      oArticle.description || '',
+      sTags,
       oArticle.body_markdown || '',
       sIndexedAt
     )
@@ -325,7 +225,6 @@ export const runBlogSync = async (
   oEnv: Env,
   iBatchOverride?: number
 ): Promise<SyncRunResult> => {
-  const sUsername = oEnv.DEVTO_USERNAME || DEFAULT_USERNAME;
   const sUserAgent = oEnv.DEVTO_USER_AGENT || DEFAULT_USER_AGENT;
   const iConfiguredLimit = Number.parseInt(oEnv.SYNC_BATCH_LIMIT || String(DEFAULT_BATCH_LIMIT), 10);
   const iBatchLimit = Math.max(
@@ -340,9 +239,20 @@ export const runBlogSync = async (
     )
   );
 
-  const aRemoteArticles = await fetchRemoteArticleList(sUsername, sUserAgent);
+  const allPosts = await fetchRemoteArticleList(ARCHIVE_AUTHOR, sUserAgent);
+  if (!allPosts.length) throw new Error('The Dev.to archive returned no posts; leaving the index unchanged.');
+  const aRemoteArticles = allPosts.filter((article) =>
+    article.user?.username === ARCHIVE_AUTHOR && isPlatformArticle({
+      ...article, tags: normalizeTagList(article.tag_list).join(', '),
+    })
+  );
   const oStoredMap = await loadStoredSyncStamps(oEnv.DB);
 
+  const remoteIds = new Set(aRemoteArticles.map((article) => article.id));
+  const staleIds = [...oStoredMap.keys()].filter((id) => !remoteIds.has(id));
+  if (staleIds.length) {
+    await oEnv.DB.batch(staleIds.map((id) => oEnv.DB.prepare('DELETE FROM articles WHERE id = ?').bind(id)));
+  }
   const aPendingArticles = aRemoteArticles.filter((oRemote) =>
     hasArticleChanged(oRemote, oStoredMap.get(oRemote.id))
   );
@@ -360,9 +270,11 @@ export const runBlogSync = async (
 
       const oDetail = await fetchRemoteArticleDetail(oSummary.id, sUserAgent);
       const aTags = normalizeTagList(oDetail.tag_list ?? oDetail.tags ?? oSummary.tag_list);
-      const oEnrichment = await enrichArticleWithAi(oEnv, oDetail, aTags);
-
-      await upsertArticleRecord(oEnv.DB, oDetail, aTags, oEnrichment);
+      if (oDetail.id !== oSummary.id || oDetail.user?.username !== ARCHIVE_AUTHOR ||
+          !isPlatformArticle({ ...oDetail, tags: aTags.join(', ') }) || !oDetail.body_markdown?.trim()) {
+        throw new Error('Article is not a published Power Platform post from the configured archive.');
+      }
+      await upsertArticleRecord(oEnv.DB, oDetail, aTags);
       aIndexedIds.push(oSummary.id);
     } catch (oError) {
       const sMessage = oError instanceof Error ? oError.message : 'Unknown sync error';

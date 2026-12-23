@@ -2,7 +2,7 @@
 
 Two companion tools powered by David Wyatt's (`@wyattdave`) Dev.to technical blog archive:
 
-1. **`worker/` — Cloudflare Workers Web UI + AI Chatbot API** (ready for single-command deployment via `wrangler deploy`, not yet pushed). Serves `worker/public/index.html` + `dev.to.png` as Cloudflare Workers Static Assets alongside `/api/chat`, `/api/sync`, `/api/stats`, `/api/health`, D1 `FTS5`, and a daily Cron trigger.
+1. **`worker/` — Cloudflare Workers Web UI + AI Chatbot API** ([live site](https://wyattdave-blog-chatbot.powerdevbox.workers.dev)). Serves `worker/public/index.html` + `dev.to.png` as Cloudflare Workers Static Assets alongside `/api/chat`, `/api/sync`, `/api/stats`, `/api/health`, D1 `FTS5`, and a daily Cron trigger.
 2. **`cli/` — `@wyattdave/blogs` npm CLI** (ready to publish via `npm run cli:publish`). Zero runtime dependencies (`node:sqlite`), indexes on install, auto-refreshes once per day, and provides concept-aware BM25 search, formatted terminal reading, interactive pagination, and `--json` output for AI agents.
 
 ---
@@ -22,9 +22,9 @@ Two companion tools powered by David Wyatt's (`@wyattdave`) Dev.to technical blo
 │   │   └── dev.to.png        # Avatar & favicon
 │   └── src/
 │       ├── index.ts          # API router, ASSETS fallback, scheduled Cron handler
-│       ├── sync.ts           # Dev.to delta sync, rate limits, Llama 3.2 3B enrichment
-│       ├── search.ts         # Zero-Neuron D1 FTS5 BM25 retrieval + LIKE fallback
-│       ├── chat.ts           # Input validation, context budgeting, Llama 3.1 8B generation
+│       ├── sync.ts           # Dev.to delta sync and author/topic checks; no AI
+│       ├── search.ts         # Zero-Neuron D1 FTS5 BM25 retrieval
+│       ├── chat.ts           # Deterministic relevance gate and verified excerpt selection
 │       └── types.ts          # Shared TypeScript interfaces
 └── cli/                      # Part 2: Publishable npm package (@wyattdave/blogs)
     ├── package.json          # Scoped @wyattdave/blogs config, bin, files, postinstall
@@ -57,35 +57,31 @@ npm run dev
 
 Open `http://localhost:8787/` to use the Web UI and test `/api/chat`, `/api/stats`, and `/api/sync`.
 
-### First-Time Cloudflare Deployment (When Ready)
+### How archive-only chat works
 
-1. **Authenticate with Cloudflare:**
-   ```bash
-   npx --workspace=worker wrangler login
-   ```
-2. **Create the D1 database:**
-   ```bash
-   npx --workspace=worker wrangler d1 create wyattdave-blogs
-   ```
-   Paste the returned `database_id` into `worker/wrangler.toml`.
-3. **Run the remote D1 schema migration:**
-   ```bash
-   npm run worker:migrate:remote
-   ```
-4. **Set the admin sync secret:**
-   ```bash
-   npx --workspace=worker wrangler secret put ADMIN_SECRET
-   ```
-5. **Deploy Web UI + API together:**
-   ```bash
-   npm run deploy
-   ```
-6. **Trigger initial backfill (12 posts per batch to stay well inside Free Tier 10,000 Neurons/day):**
-   ```bash
-   curl -X POST "https://<your-worker>.workers.dev/api/sync?limit=12" \
-     -H "Authorization: Bearer <ADMIN_SECRET>"
-   ```
-   After deployment, the daily Cron trigger (`0 3 * * *`) automatically continues indexing remaining and newly published posts.
+- `/api/chat` accepts `{ "message": "When should I use child agents in Copilot Studio?" }`. Ask standalone questions that name a Power Platform product or technology and the specific feature or problem. Client-provided history is ignored.
+- The Worker checks scope and searches D1 for relevant original text first. If nothing qualifies, it returns a fixed response with `modelUsed: "none"`, `matchedCount: 0`, and no sources. Neither empty searches nor archive sync call Workers AI.
+- On a match, Workers AI can only select passage IDs. The Worker validates those IDs and returns the original text and verified Dev.to citations. If the model abstains or returns invalid output, the Worker returns the fixed response instead. `matchedCount` counts articles that cleared the relevance gate; it does not imply that the model found an answer.
+- `/api/chat` has a per-client Cloudflare rate limit. The archive is refreshed at **03:00 UTC** daily. `/api/sync` is admin-only.
+
+### First-Time Cloudflare Deployment
+
+For a new Cloudflare account, authenticate with `npx --workspace=worker wrangler login`, then run `npx --workspace=worker wrangler d1 create wyattdave-blogs` and put the returned database ID in `worker/wrangler.toml`. The production binding for this project is already configured.
+
+```bash
+npm ci --ignore-scripts
+npm test
+npm run worker:migrate:remote
+npm run deploy
+npx --workspace=worker wrangler secret put ADMIN_SECRET
+```
+
+Use a long random value for `ADMIN_SECRET`; don�t commit it. Cron can sync without the secret. For an immediate backfill, set `ADMIN_SECRET` in your shell and repeat the following until `remainingCount` reaches zero. Indexing is deterministic, so these batches do not consume Workers AI neurons.
+
+```bash
+curl -fsS -X POST "https://<your-worker>.workers.dev/api/sync?limit=25" \
+  -H "Authorization: Bearer $ADMIN_SECRET"
+```
 
 ---
 

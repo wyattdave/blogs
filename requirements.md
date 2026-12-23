@@ -1,5 +1,7 @@
 # Project Requirements: Dev.to Blog Knowledge Chatbot
 
+> Historical project brief. The deployed Worker uses deterministic indexing and an extractive chat pipeline instead of AI enrichment and free-form generation. See [the README](README.md#how-archive-only-chat-works) for current behavior.
+
 ## 1. Overview & Objective
 Build a lightweight, zero-cost AI chatbot that answers user questions using David Wyatt's (`wyattdave`) Dev.to technical blog archive as its primary knowledge base.
 

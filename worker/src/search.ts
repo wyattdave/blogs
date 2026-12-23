@@ -1,3 +1,4 @@
+import { stripPlatformTopics } from './scope';
 import type { SearchArticleMatch } from './types';
 
 const STOP_WORDS = new Set([
@@ -6,12 +7,14 @@ const STOP_WORDS = new Set([
   'or', 'should', 'that', 'the', 'their', 'there', 'these', 'this', 'to', 'use',
   'using', 'was', 'we', 'what', 'when', 'where', 'which', 'who', 'why', 'with',
   'would', 'you', 'your', 'about', 'tell', 'explain', 'help', 'please', 'want',
+  'best', 'practice', 'practices', 'work', 'works', 'could', 'will', 'also', 'need', 'get',
+  'some', 'any', 'good', 'way', 'ways', 'give', 'show', 'learn', 'examples', 'example',
 ]);
 
 export const extractSearchTerms = (sQuery: string): string[] => {
   const aTokens = sQuery
     .toLowerCase()
-    .replace(/[^a-z0-9\s_-]+/g, ' ')
+    .replace(/[^a-z0-9\s]+/g, ' ')
     .split(/\s+/)
     .map((sToken) => sToken.trim())
     .filter((sToken) => sToken.length >= 2 && !STOP_WORDS.has(sToken));
@@ -19,102 +22,30 @@ export const extractSearchTerms = (sQuery: string): string[] => {
   return Array.from(new Set(aTokens)).slice(0, 12);
 };
 
-export const buildFtsQuery = (sRawQuery: string): string => {
-  const aTerms = extractSearchTerms(sRawQuery);
-  if (aTerms.length === 0) {
-    const aFallback = sRawQuery
-      .toLowerCase()
-      .replace(/[^a-z0-9\s]+/g, ' ')
-      .split(/\s+/)
-      .filter((sToken) => sToken.length >= 2)
-      .slice(0, 6);
-    if (aFallback.length === 0) {
-      return '';
-    }
-    return aFallback.map((sToken) => `"${sToken}"*`).join(' OR ');
-  }
-
-  return aTerms.map((sToken) => `"${sToken}"*`).join(' OR ');
-};
-
-export const searchArticlesFts = async (
-  oDb: D1Database,
-  sQuery: string,
-  iLimit = 3
-): Promise<SearchArticleMatch[]> => {
-  const sFtsExpression = buildFtsQuery(sQuery);
-  const iSafeLimit = Math.max(1, Math.min(10, iLimit));
-
-  if (!sFtsExpression) {
-    return [];
-  }
-
-  try {
-    // BM25 weights: title=10, summary=6, keywords=8, tags=5, body_markdown=1
-    const oFtsResult = await oDb
-      .prepare(
-        `SELECT
-          a.id,
-          a.title,
-          a.slug,
-          a.url,
-          a.description,
-          a.tags,
-          a.published_at,
-          a.edited_at,
-          a.summary,
-          a.keywords,
-          a.body_markdown,
-          a.indexed_at,
-          bm25(articles_fts, 10.0, 6.0, 8.0, 5.0, 1.0) AS rank
-        FROM articles_fts
-        INNER JOIN articles a ON a.id = articles_fts.rowid
-        WHERE articles_fts MATCH ?
-        ORDER BY rank ASC
-        LIMIT ?`
-      )
-      .bind(sFtsExpression, iSafeLimit)
-      .all<SearchArticleMatch>();
-
-    const aMatches = oFtsResult.results || [];
-    if (aMatches.length > 0) {
-      return aMatches;
-    }
-  } catch {
-    // Fallback to LIKE search if FTS query syntax encounters an unexpected token
-  }
-
-  const aTerms = extractSearchTerms(sQuery).slice(0, 4);
-  if (aTerms.length === 0) {
-    return [];
-  }
-
-  const sLikeClauses = aTerms
-    .map(() => '(LOWER(title) LIKE ? OR LOWER(keywords) LIKE ? OR LOWER(summary) LIKE ? OR LOWER(tags) LIKE ?)')
+export const buildFtsQuery = (query: string): string =>
+  extractSearchTerms(stripPlatformTopics(query))
+    .map((term) => `"${term}"*`)
     .join(' OR ');
 
-  const aBindings: unknown[] = [];
-  aTerms.forEach((sTerm) => {
-    const sPattern = `%${sTerm}%`;
-    aBindings.push(sPattern, sPattern, sPattern, sPattern);
-  });
-  aBindings.push(iSafeLimit);
+export const searchArticlesFts = async (
+  database: D1Database,
+  query: string,
+  limit = 12
+): Promise<SearchArticleMatch[]> => {
+  const expression = buildFtsQuery(query);
+  if (!expression) return [];
 
-  const oLikeResult = await oDb
-    .prepare(
-      `SELECT
-        id, title, slug, url, description, tags, published_at,
-        edited_at, summary, keywords, body_markdown, indexed_at,
-        0 AS rank
-      FROM articles
-      WHERE ${sLikeClauses}
-      ORDER BY published_at DESC
-      LIMIT ?`
-    )
-    .bind(...aBindings)
-    .all<SearchArticleMatch>();
-
-  return oLikeResult.results || [];
+  // Rank original archive text; no fuzzy LIKE fallback or AI-generated metadata.
+  const result = await database.prepare(
+    `SELECT a.*, bm25(articles_fts, 10.0, 0.0, 0.0, 5.0, 1.0) AS rank
+     FROM articles_fts
+     INNER JOIN articles a ON a.id = articles_fts.rowid
+     WHERE articles_fts MATCH ?
+     ORDER BY rank ASC, a.id ASC
+     LIMIT ?`
+  ).bind(`{title tags body_markdown} : (${expression})`, limit).all<SearchArticleMatch>();
+  if (!result.success) throw new Error('Archive search failed.');
+  return result.results || [];
 };
 
 export const getArchiveStats = async (
