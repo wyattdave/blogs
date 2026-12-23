@@ -600,18 +600,48 @@
             const sTrimmed = sBlock.trim();
             if (!sTrimmed) return '';
             if (sTrimmed.startsWith('@@CODE_')) return sTrimmed;
-            if (/^###\s+/.test(sTrimmed)) {
-              return '<h4>' + sTrimmed.replace(/^###\s+/, '') + '</h4>';
-            }
             const aLines = sTrimmed.split('\n');
-            if (aLines.every((sLine) => /^[-*]\s+/.test(sLine.trim()))) {
-              return (
-                '<ul>' +
-                aLines.map((sLine) => '<li>' + sLine.trim().replace(/^[-*]\s+/, '') + '</li>').join('') +
-                '</ul>'
-              );
-            }
-            return '<p>' + sTrimmed.replace(/\n/g, '<br />') + '</p>';
+            const aParts = [];
+            let aList = [];
+            let sListTag = '';
+
+            const flushList = () => {
+              if (aList.length) {
+                aParts.push('<' + sListTag + '>' + aList.join('') + '</' + sListTag + '>');
+                aList = [];
+                sListTag = '';
+              }
+            };
+
+            aLines.forEach((sLine) => {
+              const sClean = sLine.trim();
+              if (!sClean) return;
+              const oHeading = sClean.match(/^#{1,4}\s+(.+)$/);
+              if (oHeading) {
+                flushList();
+                aParts.push('<h4>' + oHeading[1] + '</h4>');
+                return;
+              }
+              const oBullet = sClean.match(/^[-*]\s+(.+)$/);
+              if (oBullet) {
+                if (sListTag && sListTag !== 'ul') flushList();
+                sListTag = 'ul';
+                aList.push('<li>' + oBullet[1] + '</li>');
+                return;
+              }
+              const oOrdered = sClean.match(/^\d+\.\s+(.+)$/);
+              if (oOrdered) {
+                if (sListTag && sListTag !== 'ol') flushList();
+                sListTag = 'ol';
+                aList.push('<li>' + oOrdered[1] + '</li>');
+                return;
+              }
+              flushList();
+              aParts.push('<p>' + sClean + '</p>');
+            });
+
+            flushList();
+            return aParts.join('');
           })
           .join('');
 
@@ -669,27 +699,11 @@
 
         const eBody = document.createElement('div');
         eBody.className = 'msg-body';
-        eBody.textContent = sMarkdown;
-        eBody.style.whiteSpace = 'pre-wrap';
-        if (sRole === 'install') {
-          eBody.style.whiteSpace = '';
+        if (sRole === 'user') {
+          eBody.textContent = sMarkdown;
+          eBody.style.whiteSpace = 'pre-wrap';
+        } else {
           eBody.innerHTML = renderMarkdown(sMarkdown);
-        }
-
-
-        if (aExcerpts.length > 0) {
-          eBody.replaceChildren(...aExcerpts.map((excerpt) => {
-            const quote = document.createElement('blockquote');
-            quote.className = 'archive-excerpt';
-            quote.textContent = excerpt.text;
-            const source = aSources.find((item) => item.id === excerpt.sourceId);
-            if (source) {
-              const attribution = document.createElement('cite');
-              attribution.textContent = source.title;
-              quote.appendChild(attribution);
-            }
-            return quote;
-          }));
         }
 
         eMsg.appendChild(eRole);

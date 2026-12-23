@@ -10,7 +10,7 @@ binding = "ASSETS"
 [vars]
 DEVTO_USER_AGENT = "wyattdave-blog-bot/1.0"
 SYNC_BATCH_LIMIT = "12"
-CHAT_MODEL = "@cf/meta/llama-4-scout-17b-16e-instruct"
+CHAT_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
 
 [ai]
 binding = "AI"

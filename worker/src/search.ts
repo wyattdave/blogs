@@ -7,8 +7,10 @@ const STOP_WORDS = new Set([
   'or', 'should', 'that', 'the', 'their', 'there', 'these', 'this', 'to', 'use',
   'using', 'was', 'we', 'what', 'when', 'where', 'which', 'who', 'why', 'with',
   'would', 'you', 'your', 'about', 'tell', 'explain', 'help', 'please', 'want',
-  'whats', 's', 'ok', 'okay', 'well', 'best', 'practice', 'practices', 'work', 'works', 'could', 'will', 'also', 'need', 'get',
-  'some', 'any', 'good', 'way', 'ways', 'give', 'show', 'learn', 'examples', 'example',
+  'whats', 's', 'ok', 'okay', 'well', 'best', 'practice', 'practices', 'work',
+  'works', 'could', 'will', 'also', 'need', 'get', 'some', 'any', 'good', 'way',
+  'ways', 'give', 'show', 'learn', 'examples', 'example', 'all', 'list', 'find',
+  'search', 'blog', 'blogs', 'post', 'posts', 'article', 'articles', 'different',
 ]);
 
 export const extractSearchTerms = (sQuery: string): string[] => {
@@ -30,7 +32,7 @@ export const buildFtsQuery = (query: string): string =>
 export const searchArticlesFts = async (
   database: D1Database,
   query: string,
-  limit = 12
+  limit = 15
 ): Promise<SearchArticleMatch[]> => {
   const expression = buildFtsQuery(query);
   if (!expression) return [];
@@ -45,6 +47,20 @@ export const searchArticlesFts = async (
      LIMIT ?`
   ).bind(`{title tags body_markdown} : (${expression})`, limit).all<SearchArticleMatch>();
   if (!result.success) throw new Error('Archive search failed.');
+  return result.results || [];
+};
+
+export const listRecentArticles = async (
+  database: D1Database,
+  limit = 20
+): Promise<SearchArticleMatch[]> => {
+  const result = await database.prepare(
+    `SELECT *, 0 AS rank
+     FROM articles
+     ORDER BY published_at DESC, id DESC
+     LIMIT ?`
+  ).bind(limit).all<SearchArticleMatch>();
+  if (!result.success) throw new Error('Archive listing failed.');
   return result.results || [];
 };
 
