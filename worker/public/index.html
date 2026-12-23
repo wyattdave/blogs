@@ -1,0 +1,792 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>wyattdave — Power Platform Blog Assistant</title>
+  <link rel="icon" type="image/png" href="/dev.to.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;1,6..72,500&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --crimson: rgb(155, 12, 35);
+      --magenta: rgb(229, 0, 109);
+      --sand: rgb(211, 204, 189);
+      --charcoal: rgb(67, 66, 65);
+      --ivory: rgb(250, 249, 241);
+
+      --bg: var(--ivory);
+      --surface: #ffffff;
+      --subtle: rgba(211, 204, 189, 0.28);
+      --text: var(--charcoal);
+      --muted: rgba(67, 66, 65, 0.68);
+      --accent: var(--crimson);
+      --border: rgba(67, 66, 65, 0.2);
+      --code-bg: #242322;
+      --code-text: var(--ivory);
+    }
+
+    html[data-theme="dark"] {
+      --bg: #1b1a19;
+      --surface: #242321;
+      --subtle: rgba(211, 204, 189, 0.08);
+      --text: var(--ivory);
+      --muted: var(--sand);
+      --accent: var(--magenta);
+      --border: rgba(211, 204, 189, 0.2);
+      --code-bg: #131211;
+      --code-text: var(--ivory);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Manrope", sans-serif;
+      transition: background-color 0.25s ease, color 0.25s ease;
+    }
+
+    body {
+      background-image: radial-gradient(circle at 82% 0%, rgba(155, 12, 35, 0.06), transparent 45%);
+    }
+
+    html[data-theme="dark"] body {
+      background-image: radial-gradient(circle at 82% 0%, rgba(229, 0, 109, 0.1), transparent 45%);
+    }
+
+    .page {
+      max-width: 780px;
+      margin: 0 auto;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      padding: 28px 22px 24px;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--border);
+      gap: 12px;
+      animation: rise 0.4s ease both;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .brand-avatar {
+      width: 46px;
+      height: 46px;
+      object-fit: cover;
+      border-radius: 50%;
+      border: 1.5px solid var(--accent);
+      background: var(--surface);
+      padding: 2px;
+    }
+
+    .brand-title {
+      margin: 0;
+      font-family: "Newsreader", serif;
+      font-size: 23px;
+      font-weight: 600;
+      line-height: 1.1;
+      letter-spacing: -0.01em;
+    }
+
+    .brand-sub {
+      margin: 2px 0 0;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      font-family: "Manrope", sans-serif;
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 7px 14px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text);
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+
+    .btn:hover:not(:disabled) {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .btn-install {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--ivory);
+    }
+
+    .btn-install:hover:not(:disabled) {
+      opacity: 0.9;
+      color: var(--ivory);
+    }
+
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .feed {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+      padding: 28px 0;
+      overflow-y: auto;
+    }
+
+    .empty {
+      margin: auto 0;
+      text-align: center;
+      padding: 24px 8px;
+      animation: rise 0.55s ease 0.08s both;
+    }
+
+    .empty-portrait {
+      width: 96px;
+      height: 96px;
+      object-fit: cover;
+      border-radius: 50%;
+      border: 2px solid var(--sand);
+      margin-bottom: 18px;
+      box-shadow: 0 12px 28px rgba(67, 66, 65, 0.12);
+    }
+
+    .empty h2 {
+      margin: 0 0 8px;
+      font-family: "Newsreader", serif;
+      font-size: 35px;
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+    }
+
+    .empty h2 em {
+      font-style: italic;
+      color: var(--accent);
+    }
+
+    .empty p {
+      margin: 0 auto 22px;
+      max-width: 470px;
+      font-size: 14.5px;
+      color: var(--muted);
+      line-height: 1.6;
+    }
+
+    .quick-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    .quick-chip {
+      font-family: "Manrope", sans-serif;
+      font-size: 13px;
+      font-weight: 500;
+      padding: 8px 14px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: var(--surface);
+      color: var(--text);
+      cursor: pointer;
+      transition: border-color 0.18s ease, transform 0.15s ease;
+    }
+
+    .quick-chip:hover {
+      border-color: var(--accent);
+      transform: translateY(-1px);
+    }
+
+    .msg {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      animation: rise 0.25s ease both;
+    }
+
+    .msg-user {
+      align-self: flex-end;
+      max-width: 80%;
+      background: var(--subtle);
+      padding: 12px 16px;
+      border-radius: 16px 16px 4px 16px;
+    }
+
+    .msg-assistant {
+      align-self: flex-start;
+      max-width: 92%;
+      border-left: 2px solid var(--accent);
+      padding-left: 16px;
+    }
+
+    .msg-error {
+      align-self: stretch;
+      border: 1px solid var(--accent);
+      border-radius: 12px;
+      padding: 12px 16px;
+      background: rgba(155, 12, 35, 0.07);
+    }
+
+    .msg-role {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 10.5px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .msg-body {
+      font-size: 15px;
+      line-height: 1.65;
+    }
+
+    .msg-body p {
+      margin: 0 0 10px;
+    }
+
+    .msg-body p:last-child {
+      margin-bottom: 0;
+    }
+
+    .msg-body h4 {
+      margin: 12px 0 6px;
+      font-family: "Newsreader", serif;
+      font-size: 16.5px;
+      font-weight: 600;
+    }
+
+    .msg-body ul,
+    .msg-body ol {
+      margin: 0 0 10px;
+      padding-left: 20px;
+    }
+
+    .msg-body a {
+      color: var(--accent);
+      text-underline-offset: 3px;
+      font-weight: 600;
+    }
+
+    .msg-body code {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 12.5px;
+      background: var(--subtle);
+      padding: 2px 5px;
+      border-radius: 4px;
+    }
+
+    .msg-body pre {
+      background: var(--code-bg);
+      color: var(--code-text);
+      padding: 12px 14px;
+      border-radius: 8px;
+      overflow-x: auto;
+      margin: 8px 0;
+    }
+
+    .msg-body pre code {
+      background: transparent;
+      padding: 0;
+      color: inherit;
+    }
+
+    .msg-sources {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 6px;
+    }
+
+    .source-chip {
+      font-size: 12px;
+      font-weight: 500;
+      text-decoration: none;
+      color: var(--accent);
+      border: 1px solid var(--border);
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--surface);
+      transition: border-color 0.15s ease;
+    }
+
+    .source-chip:hover {
+      border-color: var(--accent);
+    }
+
+    .typing-indicator {
+      display: inline-flex;
+      gap: 5px;
+      padding: 6px 0;
+    }
+
+    .typing-indicator span {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--accent);
+      animation: pulse 1s infinite ease-in-out;
+    }
+
+    .typing-indicator span:nth-child(2) {
+      animation-delay: 0.16s;
+    }
+
+    .typing-indicator span:nth-child(3) {
+      animation-delay: 0.32s;
+    }
+
+    .composer {
+      border-top: 1px solid var(--border);
+      padding-top: 16px;
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .composer input {
+      flex: 1;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      border-radius: 999px;
+      padding: 13px 18px;
+      font-family: "Manrope", sans-serif;
+      font-size: 14.5px;
+      outline: none;
+      transition: border-color 0.18s ease;
+    }
+
+    .composer input:focus {
+      border-color: var(--accent);
+    }
+
+    .send-btn {
+      border: none;
+      background: var(--accent);
+      color: var(--ivory);
+      font-family: "Manrope", sans-serif;
+      font-size: 13.5px;
+      font-weight: 600;
+      padding: 13px 22px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: opacity 0.15s ease;
+    }
+
+    .send-btn:hover:not(:disabled) {
+      opacity: 0.92;
+    }
+
+    .send-btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    @keyframes rise {
+      from {
+        opacity: 0;
+        transform: translateY(8px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    @keyframes pulse {
+      0%, 80%, 100% {
+        opacity: 0.25;
+        transform: scale(0.75);
+      }
+      40% {
+        opacity: 1;
+        transform: scale(1);
+      }
+    }
+
+    @media (max-width: 640px) {
+      .topbar {
+        flex-wrap: wrap;
+      }
+
+      .empty h2 {
+        font-size: 27px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header class="topbar">
+      <div class="brand">
+        <img class="brand-avatar" src="/dev.to.png" alt="David Wyatt dev.to avatar" />
+        <div>
+          <h1 class="brand-title">wyattdave</h1>
+          <p class="brand-sub" id="archiveSub">Power Platform Dev.to Blog Assistant</p>
+        </div>
+      </div>
+      <div class="actions">
+        <button type="button" class="btn btn-install" id="installLocallyBtn">Install Locally</button>
+        <button type="button" class="btn" id="resetChatBtn">Clear</button>
+        <button type="button" class="btn" id="themeToggleBtn">Dark</button>
+      </div>
+    </header>
+
+    <main class="feed" id="chatFeed" aria-live="polite">
+      <section class="empty" id="emptyState">
+        <img class="empty-portrait" src="/dev.to.png" alt="David Wyatt" />
+        <h2>Ask the <em>Power Platform</em> archive.</h2>
+        <p>Answers grounded strictly in David Wyatt’s Dev.to technical articles — with direct source links on every reply.</p>
+        <div class="quick-row">
+          <button type="button" class="quick-chip" data-quick-prompt="Power Automate exception handling best practices">Exception handling in flows</button>
+          <button type="button" class="quick-chip" data-quick-prompt="When should I use Child Agents in Copilot Studio?">Copilot Studio Child Agents</button>
+          <button type="button" class="quick-chip" data-quick-prompt="How do I manage Copilot Credit consumption?">Copilot Credit costs</button>
+        </div>
+      </section>
+    </main>
+
+    <form class="composer" id="chatForm">
+      <input
+        id="chatInput"
+        type="text"
+        maxlength="1000"
+        placeholder="Ask a question about Power Automate, Power Apps, Copilot Studio..."
+        autocomplete="off"
+        required
+      />
+      <button type="submit" class="send-btn" id="sendBtn">Ask</button>
+    </form>
+  </div>
+
+  <script>
+    (() => {
+      const STORAGE_THEME_KEY = 'wyattdave_blog_theme';
+      const NPM_PACKAGE_URL = 'https://www.npmjs.com/package/@wyattdave/blogs';
+      const INSTALL_PROMPT_TEXT = 'How do I install and use the wyattdave blog CLI locally?';
+      const INSTALL_REPLY_MARKDOWN = [
+        'Run David Wyatt’s Dev.to Power Platform blog archive locally from your terminal — or let your AI coding agents query it offline — with the **[@wyattdave/blogs](' + NPM_PACKAGE_URL + ')** CLI.',
+        '',
+        '### Quick run with `npx` (no global install)',
+        '```bash',
+        'npx @wyattdave/blogs query "power automate exception handling"',
+        '```',
+        '',
+        '### Or install globally with `npm`',
+        '```bash',
+        'npm install -g @wyattdave/blogs',
+        '```',
+        '',
+        'On install it indexes the archive into a local SQLite database and auto-refreshes once per day:',
+        '- `wyattblog query "copilot studio child agents" --json` — concept-aware search for agents',
+        '- `wyattblog list` — interactive 25-post pager (`n` next, `p` prev, `l` last, `r <#>` read)',
+        '- `wyattblog tags powerautomate` — browse posts by tag',
+        '- `wyattblog read <id> --pager` — read formatted Markdown right in your terminal',
+        '',
+        'View the package on npm: [@wyattdave/blogs](' + NPM_PACKAGE_URL + ')',
+      ].join('\n');
+
+      const eHtml = document.documentElement;
+      const eFeed = document.getElementById('chatFeed');
+      const eForm = document.getElementById('chatForm');
+      const eInput = document.getElementById('chatInput');
+      const eSendBtn = document.getElementById('sendBtn');
+      const eInstallBtn = document.getElementById('installLocallyBtn');
+      const eThemeBtn = document.getElementById('themeToggleBtn');
+      const eResetBtn = document.getElementById('resetChatBtn');
+      const eEmptyState = document.getElementById('emptyState');
+      const eArchiveSub = document.getElementById('archiveSub');
+
+      let aHistory = [];
+      let bBusy = false;
+
+      const escapeHtml = (sInput) =>
+        String(sInput || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+
+      const renderMarkdown = (sMarkdown) => {
+        const aCodeBlocks = [];
+        let sText = String(sMarkdown || '').replace(/\r\n/g, '\n');
+
+        sText = sText.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_, sLang, sCode) => {
+          const iToken = aCodeBlocks.length;
+          aCodeBlocks.push(
+            '<pre data-lang="' + escapeHtml(sLang || 'text') + '"><code>' + escapeHtml(sCode.trim()) + '</code></pre>'
+          );
+          return '@@CODE_' + iToken + '@@';
+        });
+
+        sText = escapeHtml(sText);
+
+        sText = sText.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (_, sLabel, sUrl) => {
+          return '<a href="' + sUrl + '" target="_blank" rel="noopener noreferrer">' + sLabel + '</a>';
+        });
+        sText = sText.replace(/`([^`]+)`/g, '<code>$1</code>');
+        sText = sText.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+        sText = sText.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+
+        const aBlocks = sText.split(/\n{2,}/);
+        const sHtml = aBlocks
+          .map((sBlock) => {
+            const sTrimmed = sBlock.trim();
+            if (!sTrimmed) return '';
+            if (sTrimmed.startsWith('@@CODE_')) return sTrimmed;
+            if (/^###\s+/.test(sTrimmed)) {
+              return '<h4>' + sTrimmed.replace(/^###\s+/, '') + '</h4>';
+            }
+            const aLines = sTrimmed.split('\n');
+            if (aLines.every((sLine) => /^[-*]\s+/.test(sLine.trim()))) {
+              return (
+                '<ul>' +
+                aLines.map((sLine) => '<li>' + sLine.trim().replace(/^[-*]\s+/, '') + '</li>').join('') +
+                '</ul>'
+              );
+            }
+            return '<p>' + sTrimmed.replace(/\n/g, '<br />') + '</p>';
+          })
+          .join('');
+
+        return sHtml.replace(/@@CODE_(\d+)@@/g, (_, sIdx) => aCodeBlocks[Number(sIdx)] || '');
+      };
+
+      const delayMs = (iMs) => new Promise((fnResolve) => setTimeout(fnResolve, iMs));
+
+      const applyTheme = (sTheme) => {
+        const sNext = sTheme === 'dark' ? 'dark' : 'light';
+        eHtml.setAttribute('data-theme', sNext);
+        eThemeBtn.textContent = sNext === 'dark' ? 'Light' : 'Dark';
+        eThemeBtn.setAttribute('aria-label', 'Switch to ' + (sNext === 'dark' ? 'light' : 'dark') + ' mode');
+        try {
+          localStorage.setItem(STORAGE_THEME_KEY, sNext);
+        } catch {
+          // Ignore storage restrictions
+        }
+      };
+
+      const initializeTheme = () => {
+        let sSaved = 'light';
+        try {
+          sSaved =
+            localStorage.getItem(STORAGE_THEME_KEY) ||
+            (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+        } catch {
+          sSaved = 'light';
+        }
+        applyTheme(sSaved);
+      };
+
+      const setBusy = (bNext) => {
+        bBusy = bNext;
+        eSendBtn.disabled = bNext;
+        eInstallBtn.disabled = bNext;
+      };
+
+      const appendMessage = (sRole, sMarkdown, aSources = []) => {
+        eEmptyState.hidden = true;
+        const eMsg = document.createElement('article');
+        eMsg.className = 'msg msg-' + sRole;
+
+        const eRole = document.createElement('div');
+        eRole.className = 'msg-role';
+        eRole.textContent = sRole === 'user' ? 'You' : sRole === 'error' ? 'Notice' : 'wyattdave bot';
+
+        const eBody = document.createElement('div');
+        eBody.className = 'msg-body';
+        eBody.innerHTML = renderMarkdown(sMarkdown);
+
+        eMsg.appendChild(eRole);
+        eMsg.appendChild(eBody);
+
+        if (Array.isArray(aSources) && aSources.length > 0) {
+          const eSources = document.createElement('div');
+          eSources.className = 'msg-sources';
+          aSources.forEach((oSource) => {
+            const eLink = document.createElement('a');
+            eLink.className = 'source-chip';
+            eLink.href = oSource.url;
+            eLink.target = '_blank';
+            eLink.rel = 'noopener noreferrer';
+            eLink.textContent = '↗ ' + oSource.title;
+            eSources.appendChild(eLink);
+          });
+          eMsg.appendChild(eSources);
+        }
+
+        eFeed.appendChild(eMsg);
+        eFeed.scrollTop = eFeed.scrollHeight;
+        return eMsg;
+      };
+
+      const appendTyping = () => {
+        eEmptyState.hidden = true;
+        const eMsg = document.createElement('article');
+        eMsg.className = 'msg msg-assistant';
+        eMsg.innerHTML =
+          '<div class="msg-role">wyattdave bot</div>' +
+          '<div class="typing-indicator"><span></span><span></span><span></span></div>';
+        eFeed.appendChild(eMsg);
+        eFeed.scrollTop = eFeed.scrollHeight;
+        return eMsg;
+      };
+
+      const typeIntoInput = async (sText) => {
+        eInput.focus();
+        eInput.value = '';
+        for (let iIdx = 0; iIdx < sText.length; iIdx += 1) {
+          eInput.value += sText[iIdx];
+          await delayMs(14);
+        }
+        await delayMs(160);
+      };
+
+      const runInstallLocallyFlow = async () => {
+        if (bBusy) return;
+        setBusy(true);
+        try {
+          await typeIntoInput(INSTALL_PROMPT_TEXT);
+          eInput.value = '';
+          appendMessage('user', INSTALL_PROMPT_TEXT);
+          const eTyping = appendTyping();
+          await delayMs(480);
+          eTyping.remove();
+          appendMessage('assistant', INSTALL_REPLY_MARKDOWN, [
+            { title: '@wyattdave/blogs on npm', url: NPM_PACKAGE_URL },
+          ]);
+        } finally {
+          setBusy(false);
+          eInput.focus();
+        }
+      };
+
+      const submitQuestion = async (sRawText) => {
+        const sQuestion = String(sRawText || '').trim();
+        if (!sQuestion || bBusy) return;
+
+        setBusy(true);
+        eInput.value = '';
+        appendMessage('user', sQuestion);
+        const eTyping = appendTyping();
+
+        try {
+          const oResponse = await fetch('/api/chat', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              message: sQuestion,
+              history: aHistory.slice(-4),
+            }),
+          });
+
+          const oData = await oResponse.json().catch(() => ({}));
+          eTyping.remove();
+
+          if (!oResponse.ok) {
+            appendMessage(
+              'error',
+              oData.error || 'Unable to generate an answer right now. Please try again shortly.'
+            );
+            return;
+          }
+
+          appendMessage('assistant', oData.answer || 'No response returned.', oData.sources || []);
+          aHistory.push({ role: 'user', content: sQuestion });
+          aHistory.push({ role: 'assistant', content: oData.answer || '' });
+          if (aHistory.length > 8) {
+            aHistory = aHistory.slice(-8);
+          }
+        } catch {
+          eTyping.remove();
+          appendMessage(
+            'error',
+            'Could not reach `/api/chat`. Run `npm run worker:dev` locally or deploy to Cloudflare Workers.'
+          );
+        } finally {
+          setBusy(false);
+          eInput.focus();
+        }
+      };
+
+      const loadArchiveStats = async () => {
+        try {
+          const oResponse = await fetch('/api/stats');
+          if (!oResponse.ok) return;
+          const oStats = await oResponse.json();
+          if (typeof oStats.totalIndexed === 'number' && oStats.totalIndexed > 0) {
+            eArchiveSub.textContent =
+              'Power Platform Dev.to Assistant · ' + oStats.totalIndexed + ' posts indexed';
+          }
+        } catch {
+          // Keep default subtitle when offline/static
+        }
+      };
+
+      eForm.addEventListener('submit', (oEvent) => {
+        oEvent.preventDefault();
+        submitQuestion(eInput.value);
+      });
+
+      eInput.addEventListener('keydown', (oEvent) => {
+        if (oEvent.key === 'Enter' && !oEvent.shiftKey) {
+          oEvent.preventDefault();
+          submitQuestion(eInput.value);
+        }
+      });
+
+      eInstallBtn.addEventListener('click', () => {
+        runInstallLocallyFlow();
+      });
+
+      eThemeBtn.addEventListener('click', () => {
+        applyTheme(eHtml.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+      });
+
+      eResetBtn.addEventListener('click', () => {
+        if (bBusy) return;
+        aHistory = [];
+        Array.from(eFeed.querySelectorAll('.msg')).forEach((eNode) => eNode.remove());
+        eEmptyState.hidden = false;
+      });
+
+      document.querySelectorAll('[data-quick-prompt]').forEach((eBtn) => {
+        eBtn.addEventListener('click', () => {
+          submitQuestion(eBtn.getAttribute('data-quick-prompt') || '');
+        });
+      });
+
+      initializeTheme();
+      loadArchiveStats();
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,25 @@
+{
+  "name": "wyattdave-blogs-suite",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Cloudflare Workers Dev.to Blog Knowledge Chatbot (Web UI + API) & @wyattdave/blogs npm CLI",
+  "workspaces": [
+    "worker",
+    "cli"
+  ],
+  "scripts": {
+    "dev": "npm --workspace=worker run dev",
+    "deploy": "npm --workspace=worker run deploy",
+    "worker:dev": "npm --workspace=worker run dev",
+    "worker:deploy": "npm --workspace=worker run deploy",
+    "worker:typecheck": "npm --workspace=worker run typecheck",
+    "worker:test": "npm --workspace=worker run test",
+    "worker:migrate:local": "npm --workspace=worker run db:migrate:local",
+    "worker:migrate:remote": "npm --workspace=worker run db:migrate:remote",
+    "cli": "node cli/bin/wyattblog.mjs",
+    "cli:test": "npm --workspace=cli run test",
+    "cli:pack": "npm --workspace=cli pack --dry-run",
+    "cli:publish": "npm --workspace=cli publish --access public",
+    "test": "npm run worker:typecheck && npm run worker:test && npm run cli:test"
+  }
+}

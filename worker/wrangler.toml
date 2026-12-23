@@ -1,0 +1,27 @@
+name = "wyattdave-blog-chatbot"
+main = "src/index.ts"
+compatibility_date = "2025-04-01"
+compatibility_flags = ["nodejs_compat"]
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
+[vars]
+DEVTO_USERNAME = "wyattdave"
+DEVTO_USER_AGENT = "wyattdave-blog-bot/1.0"
+SYNC_BATCH_LIMIT = "12"
+INDEX_MODEL = "@cf/meta/llama-3.2-3b-instruct"
+CHAT_MODEL = "@cf/meta/llama-3.1-8b-instruct-fp8"
+CHAT_FALLBACK_MODEL = "@cf/meta/llama-4-scout-17b-16e-instruct"
+
+[ai]
+binding = "AI"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "wyattdave-blogs"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+
+[triggers]
+crons = ["0 3 * * *"]

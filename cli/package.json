@@ -1,0 +1,45 @@
+{
+  "name": "@wyattdave/blogs",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Local SQLite Power Platform blog archive & agent-friendly CLI for David Wyatt (@wyattdave) Dev.to articles",
+  "author": "David Wyatt (@wyattdave)",
+  "license": "MIT",
+  "keywords": [
+    "power-platform",
+    "power-automate",
+    "power-apps",
+    "copilot-studio",
+    "dataverse",
+    "devto",
+    "cli",
+    "ai-agents",
+    "wyattdave"
+  ],
+  "bin": {
+    "wyattblog": "./bin/wyattblog.mjs",
+    "wyattdave-blogs": "./bin/wyattblog.mjs"
+  },
+  "files": [
+    "bin/",
+    "src/commands.mjs",
+    "src/db.mjs",
+    "src/devto.mjs",
+    "src/pager.mjs",
+    "src/search.mjs",
+    "src/terminal.mjs",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "postinstall": "node ./bin/wyattblog.mjs refresh --silent-fail",
+    "test": "node --test src/cli.test.mjs",
+    "prepublishOnly": "npm test"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  }
+}

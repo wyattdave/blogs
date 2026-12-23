@@ -1,0 +1,20 @@
+{
+  "name": "wyattdave-blog-worker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Cloudflare Workers AI chatbot grounded in wyattdave Dev.to blog posts using D1 + FTS5",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "db:migrate:local": "wrangler d1 execute wyattdave-blogs --local --file=./schema.sql",
+    "db:migrate:remote": "wrangler d1 execute wyattdave-blogs --remote --file=./schema.sql"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250408.0",
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.1",
+    "wrangler": "^4.10.0"
+  }
+}

@@ -1,0 +1,76 @@
+export interface Env {
+  AI: Ai;
+  DB: D1Database;
+  ASSETS?: Fetcher;
+  ADMIN_SECRET?: string;
+  DEVTO_USERNAME?: string;
+  DEVTO_USER_AGENT?: string;
+  SYNC_BATCH_LIMIT?: string;
+  INDEX_MODEL?: string;
+  CHAT_MODEL?: string;
+  CHAT_FALLBACK_MODEL?: string;
+}
+
+export interface DevToArticleSummary {
+  id: number;
+  title: string;
+  description: string;
+  url: string;
+  slug: string;
+  tag_list: string[] | string;
+  published_timestamp: string;
+  edited_at: string | null;
+}
+
+export interface DevToArticleDetail extends DevToArticleSummary {
+  body_markdown: string;
+  tags?: string[] | string;
+}
+
+export interface StoredArticle {
+  id: number;
+  title: string;
+  slug: string;
+  url: string;
+  description: string;
+  tags: string;
+  published_at: string;
+  edited_at: string | null;
+  summary: string;
+  keywords: string;
+  body_markdown: string;
+  indexed_at: string;
+}
+
+export interface SearchArticleMatch extends StoredArticle {
+  rank: number;
+}
+
+export interface ChatHistoryTurn {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface ChatRequestPayload {
+  message: string;
+  history?: ChatHistoryTurn[];
+}
+
+export interface ChatSourceCitation {
+  id: number;
+  title: string;
+  url: string;
+  publishedAt: string;
+  tags: string[];
+  summary: string;
+}
+
+export interface SyncRunResult {
+  totalRemote: number;
+  totalStoredBefore: number;
+  pendingCount: number;
+  processedCount: number;
+  remainingCount: number;
+  indexedIds: number[];
+  errors: Array<{ id: number; message: string }>;
+}
