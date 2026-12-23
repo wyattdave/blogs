@@ -7,7 +7,7 @@ const STOP_WORDS = new Set([
   'or', 'should', 'that', 'the', 'their', 'there', 'these', 'this', 'to', 'use',
   'using', 'was', 'we', 'what', 'when', 'where', 'which', 'who', 'why', 'with',
   'would', 'you', 'your', 'about', 'tell', 'explain', 'help', 'please', 'want',
-  'best', 'practice', 'practices', 'work', 'works', 'could', 'will', 'also', 'need', 'get',
+  'whats', 's', 'best', 'practice', 'practices', 'work', 'works', 'could', 'will', 'also', 'need', 'get',
   'some', 'any', 'good', 'way', 'ways', 'give', 'show', 'learn', 'examples', 'example',
 ]);
 

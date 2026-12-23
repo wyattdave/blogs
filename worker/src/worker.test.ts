@@ -116,6 +116,43 @@ describe('archive-only chat', () => {
     expect(ai).not.toHaveBeenCalled();
   });
 
+  const environmentStrategy = {
+    ...article, id: 10, title: 'Power Platform Environment Strategy V2.1',
+    url: 'https://dev.to/wyattdave/environment-strategy',
+    body_markdown: 'An environment strategy separates development, testing, and production environments.',
+  };
+
+  it.each(['whats the best environment strategy', 'What’s the best environment strategy?'])
+    ('accepts implied Power Platform context from a verified environment strategy post: %s', async (message) => {
+      const { env, ai } = mockEnv([environmentStrategy]);
+      const response = await handleChatTurn(env, { message });
+      expect(ai).toHaveBeenCalledTimes(1);
+      expect(response.excerpts).toEqual([{ text: environmentStrategy.body_markdown, sourceId: 10 }]);
+    });
+
+  it('allows browsing multiple environment posts without AI or duplicate sources', async () => {
+    const overview = { ...environmentStrategy, id: 20, title: 'Power Platform Environments',
+      url: 'https://dev.to/wyattdave/environments' };
+    const { env, ai } = mockEnv([{ ...environmentStrategy,
+      body_markdown: `${environmentStrategy.body_markdown}\n\n${environmentStrategy.body_markdown}` }, overview]);
+    const response = await handleChatTurn(env, { message: 'environments' });
+    expect(response.modelUsed).toBe('none');
+    expect(response.excerpts.map(({ sourceId }) => sourceId)).toEqual([10, 20]);
+    expect(ai).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['environments', []],
+    ['environments', [{ ...environmentStrategy, title: 'Power Platform ALM' }]],
+    ['environments', [{ ...environmentStrategy, url: 'https://dev.to/another-author/environments' }]],
+    ['How do I set up Python virtual environments?', [environmentStrategy]],
+  ] as const)('skips AI without qualifying environment evidence: %s', async (message, rows) => {
+    const { env, all, ai } = mockEnv([...rows]);
+    expect(await handleChatTurn(env, { message })).toMatchObject({ modelUsed: 'none', matchedCount: 0, sources: [] });
+    expect(all).toHaveBeenCalledTimes(1);
+    expect(ai).not.toHaveBeenCalled();
+  });
+
   it('returns only original passages and server-validated citations', async () => {
     const { env, ai } = mockEnv([article]);
     const response = await handleChatTurn(env, { message: question });

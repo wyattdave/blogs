@@ -68,20 +68,28 @@ const extractPassageText = (markdown: string): string[] => markdown
   .filter((paragraph) => paragraph.length >= 40 && paragraph.length <= MAX_PASSAGE_LENGTH)
   .filter((paragraph) => !/^(?:[#<]|!\[|---|\{%)/.test(paragraph));
 
+const ENVIRONMENT_TOPIC = 'environment';
+
+const getTopicTerms = (question: string): string[] =>
+  [...new Set(extractSearchTerms(stripPlatformTopics(question)).map(normalizeTerm))];
+
 export const findRelevantPassages = (question: string, articles: SearchArticleMatch[]): ArchivePassage[] => {
-  const topicTerms = [...new Set(extractSearchTerms(stripPlatformTopics(question)).map(normalizeTerm))];
+  const topicTerms = getTopicTerms(question);
   if (!topicTerms.length) return [];
-  const minimumCoverage = Math.ceil(topicTerms.length * (2 / 3));
+  const isImplicitEnvironmentQuestion = !hasPlatformTopic(question);
+  if (isImplicitEnvironmentQuestion && !topicTerms.includes(ENVIRONMENT_TOPIC)) return [];
+  const minimumCoverage = isImplicitEnvironmentQuestion ? topicTerms.length : Math.ceil(topicTerms.length * (2 / 3));
 
   return articles.filter(isPlatformArticle).flatMap((article) => {
     const titleTerms = tokenize(article.title);
+    // Implicit scope requires a verified platform article explicitly about environments.
+    if (isImplicitEnvironmentQuestion && !titleTerms.has(ENVIRONMENT_TOPIC)) return [];
     const titleHits = topicTerms.filter((term) => titleTerms.has(term)).length;
     return extractPassageText(article.body_markdown).flatMap((text) => {
       const bodyTerms = tokenize(text);
+      if (isImplicitEnvironmentQuestion && !bodyTerms.has(ENVIRONMENT_TOPIC)) return [];
       const passageHits = topicTerms.filter((term) => bodyTerms.has(term)).length;
       const combinedHits = topicTerms.filter((term) => bodyTerms.has(term) || titleTerms.has(term)).length;
-      // Reject generic matches: anchor a single-term request in the title, otherwise require
-      // passage evidence and substantial query coverage in that same post.
       if (!passageHits || combinedHits < minimumCoverage || (!titleHits && passageHits < 2)) return [];
       return [{ id: 0, article, text, score: 2 * titleHits + 3 * passageHits }];
     }).sort((first, second) => second.score - first.score).slice(0, 4);
@@ -115,11 +123,32 @@ const toCitation = (article: SearchArticleMatch): ChatSourceCitation => ({
   summary: article.description,
 });
 
+const formatSelectedPassages = (
+  selected: ArchivePassage[], modelUsed: string, matchedCount: number
+): ChatResponsePayload => ({
+  answer: selected.map(({ text, article }) => `${text}\n\nSource: ${article.url}`).join('\n\n'),
+  excerpts: selected.map(({ text, article }) => ({ text, sourceId: article.id })),
+  sources: [...new Map(selected.map(({ article }) => [article.id, toCitation(article)])).values()],
+  modelUsed,
+  matchedCount,
+});
+
 export const handleChatTurn = async (env: Env, payload: ChatRequestPayload): Promise<ChatResponsePayload> => {
-  if (!hasPlatformTopic(payload.message)) return createNoMatch();
+  const topicTerms = getTopicTerms(payload.message);
+  const isEnvironmentQuestion = topicTerms.includes(ENVIRONMENT_TOPIC);
+  if (!hasPlatformTopic(payload.message) && !isEnvironmentQuestion) return createNoMatch();
   const matches = await searchArticlesFts(env.DB, payload.message);
   const passages = findRelevantPassages(payload.message, matches);
   if (!passages.length) return createNoMatch(); // No Workers AI calls, including classifiers or fallbacks.
+
+  const matchedCount = new Set(passages.map(({ article }) => article.id)).size;
+  if (isEnvironmentQuestion && topicTerms.length === 1) {
+    // A bare topic is a request to browse. Show one original passage per article without AI.
+    const selected = passages.filter(({ article }, index) =>
+      passages.findIndex((passage) => passage.article.id === article.id) === index
+    ).slice(0, MAX_SELECTIONS);
+    return formatSelectedPassages(selected, 'none', matchedCount);
+  }
 
   const model = env.CHAT_MODEL || DEFAULT_CHAT_MODEL;
   const result = await env.AI.run(model as keyof AiModels, {
@@ -135,14 +164,6 @@ export const handleChatTurn = async (env: Env, payload: ChatRequestPayload): Pro
   });
 
   const selected = selectPassages(extractAiText(result).trim(), passages);
-  const matchedCount = new Set(passages.map(({ article }) => article.id)).size;
   if (!selected.length) return createNoMatch(model, matchedCount);
-
-  return {
-    answer: selected.map(({ text, article }) => `${text}\n\nSource: ${article.url}`).join('\n\n'),
-    excerpts: selected.map(({ text, article }) => ({ text, sourceId: article.id })),
-    sources: [...new Map(selected.map(({ article }) => [article.id, toCitation(article)])).values()],
-    modelUsed: model,
-    matchedCount,
-  };
+  return formatSelectedPassages(selected, model, matchedCount);
 };

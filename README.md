@@ -59,8 +59,8 @@ Open `http://localhost:8787/` to use the Web UI and test `/api/chat`, `/api/stat
 
 ### How archive-only chat works
 
-- `/api/chat` accepts `{ "message": "When should I use child agents in Copilot Studio?" }`. Ask standalone questions that name a Power Platform product or technology and the specific feature or problem. Client-provided history is ignored.
-- The Worker checks scope and searches D1 for relevant original text first. If nothing qualifies, it returns a fixed response with `modelUsed: "none"`, `matchedCount: 0`, and no sources. Neither empty searches nor archive sync call Workers AI.
+- `/api/chat` accepts `{ "message": "When should I use child agents in Copilot Studio?" }`. Ask standalone questions about a Power Platform feature or problem. Include the product for context when needed. Environment questions can omit the product when the archive supplies strong evidence. Client-provided history is ignored.
+- The Worker checks scope and searches D1 for relevant original text first. If nothing qualifies, it returns a fixed response with `modelUsed: "none"`, `matchedCount: 0`, and no sources. Neither empty searches nor archive sync call Workers AI. A bare environment topic (e.g. `environments`) returns original excerpts from matching articles without AI.
 - On a match, Workers AI can only select passage IDs. The Worker validates those IDs and returns the original text and verified Dev.to citations. If the model abstains or returns invalid output, the Worker returns the fixed response instead. `matchedCount` counts articles that cleared the relevance gate; it does not imply that the model found an answer.
 - `/api/chat` has a per-client Cloudflare rate limit. The archive is refreshed at **03:00 UTC** daily. `/api/sync` is admin-only.
 
