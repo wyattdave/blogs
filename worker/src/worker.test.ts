@@ -109,7 +109,6 @@ describe('archive-only chat', () => {
     ['How do I make agents calculate lunar tides in Copilot Studio?', article],
     [question, { ...article, url: 'https://dev.to/someone-else/child-agents' }],
     [question, { ...article, title: 'Child Agents', tags: 'general-tech' }],
-    [question, { ...article, body_markdown: '![' + sampleText + '](https://example.com/image.png)' }],
   ] as const)('never calls AI for out-of-scope or weak candidates: %s', async (message, row) => {
     const { env, ai } = mockEnv([row]);
     expect(await handleChatTurn(env, { message })).toMatchObject({ modelUsed: 'none', sources: [] });
@@ -122,7 +121,7 @@ describe('archive-only chat', () => {
     body_markdown: 'An environment strategy separates development, testing, and production environments.',
   };
 
-  it.each(['whats the best environment strategy', 'What�s the best environment strategy?'])
+  it.each(['whats the best environment strategy', 'What’s the best environment strategy?'])
     ('accepts implied Power Platform context from a verified environment strategy post: %s', async (message) => {
       const { env, ai } = mockEnv([environmentStrategy]);
       const response = await handleChatTurn(env, { message });
@@ -153,6 +152,47 @@ describe('archive-only chat', () => {
     expect(ai).not.toHaveBeenCalled();
   });
 
+  const pipelinesPost = {
+    ...article, id: 1846706, title: "Let's Talk About Power Platform Pipelines",
+    url: 'https://dev.to/wyattdave/lets-talk-about-power-platform-pipelines-36e4',
+    body_markdown: 'Before I start, this blog is about Power Platform Pipelines, not ALM Accelerator using Azure DevOps.',
+  };
+
+  it.each(['pipelines', 'do power platform pipelines work ok'])('finds pipeline posts without AI: %s', async (message) => {
+    const { env, ai } = mockEnv([pipelinesPost, { ...pipelinesPost, id: 3054619,
+      title: 'Fixing Power Platform Pipelines', url: 'https://dev.to/wyattdave/fixing-power-platform-pipelines-4b0o' }]);
+    const result = await handleChatTurn(env, { message });
+    expect(result).toMatchObject({ modelUsed: 'none', matchedCount: 2 });
+    expect(result.sources.map(({ id }) => id)).toEqual([1846706, 3054619]);
+    expect(ai).not.toHaveBeenCalled();
+  });
+
+  it('prioritizes an exact title regardless of casing, punctuation, or excerpt eligibility', async () => {
+    const { env, ai } = mockEnv([{ ...pipelinesPost, id: 2, title: 'Fixing Power Platform Pipelines' },
+      { ...pipelinesPost, body_markdown: 'Too short for an excerpt.' }]);
+    const result = await handleChatTurn(env, { message: 'LET’S TALK ABOUT POWER PLATFORM PIPELINES!' });
+    expect(result).toMatchObject({ modelUsed: 'none', sources: [{ id: 1846706 }], excerpts: [] });
+    expect(ai).not.toHaveBeenCalled();
+  });
+
+  it('offers verified titles as reading material without treating image captions as answers', async () => {
+    const { env, ai } = mockEnv([{ ...article, body_markdown: '![' + sampleText + '](https://example.com/image.png)' }]);
+    const result = await handleChatTurn(env, { message: question });
+    expect(result).toMatchObject({ modelUsed: 'none', sources: [{ id: article.id }], excerpts: [] });
+    expect(result.answer).toContain('match your topic');
+    expect(ai).not.toHaveBeenCalled();
+  });
+
+  it('rejects incidental pipeline mentions and unrelated pipeline questions without AI', async () => {
+    const { env, ai } = mockEnv([{ ...article, body_markdown: pipelinesPost.body_markdown }]);
+    expect(await handleChatTurn(env, { message: 'pipelines' })).toMatchObject({ modelUsed: 'none', sources: [] });
+    const { env: scopedEnv, ai: scopedAi } = mockEnv([pipelinesPost]);
+    expect(await handleChatTurn(scopedEnv, { message: 'How do I size oil transport pipelines?' }))
+      .toMatchObject({ modelUsed: 'none', sources: [] });
+    expect(ai).not.toHaveBeenCalled();
+    expect(scopedAi).not.toHaveBeenCalled();
+  });
+
   it('returns only original passages and server-validated citations', async () => {
     const { env, ai } = mockEnv([article]);
     const response = await handleChatTurn(env, { message: question });
@@ -168,7 +208,8 @@ describe('archive-only chat', () => {
     ('rejects unusable model output without retry or leaked text: %s', async (reply) => {
       const { env, ai } = mockEnv([article], reply);
       const response = await handleChatTurn(env, { message: question });
-      expect(response).toMatchObject({ sources: [], excerpts: [], matchedCount: 1 });
+      expect(response).toMatchObject({ sources: [{ id: article.id }], excerpts: [], matchedCount: 1 });
+      expect(response.answer).toContain('match your topic');
       expect(response.answer).not.toBe(reply);
       expect(ai).toHaveBeenCalledTimes(1);
     });

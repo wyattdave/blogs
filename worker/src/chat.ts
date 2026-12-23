@@ -68,26 +68,31 @@ const extractPassageText = (markdown: string): string[] => markdown
   .filter((paragraph) => paragraph.length >= 40 && paragraph.length <= MAX_PASSAGE_LENGTH)
   .filter((paragraph) => !/^(?:[#<]|!\[|---|\{%)/.test(paragraph));
 
-const ENVIRONMENT_TOPIC = 'environment';
-
 const getTopicTerms = (question: string): string[] =>
   [...new Set(extractSearchTerms(stripPlatformTopics(question)).map(normalizeTerm))];
+
+const normalizeTitle = (value: string): string =>
+  value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+const hasAllTitleTerms = (article: SearchArticleMatch, topicTerms: string[]): boolean => {
+  const titleTerms = tokenize(article.title);
+  return topicTerms.every((term) => titleTerms.has(term));
+};
 
 export const findRelevantPassages = (question: string, articles: SearchArticleMatch[]): ArchivePassage[] => {
   const topicTerms = getTopicTerms(question);
   if (!topicTerms.length) return [];
-  const isImplicitEnvironmentQuestion = !hasPlatformTopic(question);
-  if (isImplicitEnvironmentQuestion && !topicTerms.includes(ENVIRONMENT_TOPIC)) return [];
-  const minimumCoverage = isImplicitEnvironmentQuestion ? topicTerms.length : Math.ceil(topicTerms.length * (2 / 3));
+  const isImplicitQuestion = !hasPlatformTopic(question);
+  const minimumCoverage = isImplicitQuestion ? topicTerms.length : Math.ceil(topicTerms.length * (2 / 3));
 
   return articles.filter(isPlatformArticle).flatMap((article) => {
     const titleTerms = tokenize(article.title);
-    // Implicit scope requires a verified platform article explicitly about environments.
-    if (isImplicitEnvironmentQuestion && !titleTerms.has(ENVIRONMENT_TOPIC)) return [];
     const titleHits = topicTerms.filter((term) => titleTerms.has(term)).length;
+    // An implicit question needs a title anchor, not an incidental mention in the body.
+    if (isImplicitQuestion && !titleHits) return [];
     return extractPassageText(article.body_markdown).flatMap((text) => {
       const bodyTerms = tokenize(text);
-      if (isImplicitEnvironmentQuestion && !bodyTerms.has(ENVIRONMENT_TOPIC)) return [];
+      if (isImplicitQuestion && !topicTerms.some((term) => titleTerms.has(term) && bodyTerms.has(term))) return [];
       const passageHits = topicTerms.filter((term) => bodyTerms.has(term)).length;
       const combinedHits = topicTerms.filter((term) => bodyTerms.has(term) || titleTerms.has(term)).length;
       if (!passageHits || combinedHits < minimumCoverage || (!titleHits && passageHits < 2)) return [];
@@ -133,22 +138,47 @@ const formatSelectedPassages = (
   matchedCount,
 });
 
+const formatRelatedPosts = (
+  articles: SearchArticleMatch[], answer: string, modelUsed = 'none', matchedCount = articles.length
+): ChatResponsePayload => ({
+  answer,
+  excerpts: [],
+  sources: articles.slice(0, MAX_SELECTIONS).map(toCitation),
+  modelUsed,
+  matchedCount,
+});
+
+const chooseBrowsePassages = (articles: SearchArticleMatch[], passages: ArchivePassage[]): ArchivePassage[] =>
+  articles.slice(0, MAX_SELECTIONS).flatMap((article) => {
+    const passage = passages.find((candidate) => candidate.article.id === article.id);
+    return passage ? [passage] : [];
+  });
+
 export const handleChatTurn = async (env: Env, payload: ChatRequestPayload): Promise<ChatResponsePayload> => {
   const topicTerms = getTopicTerms(payload.message);
-  const isEnvironmentQuestion = topicTerms.includes(ENVIRONMENT_TOPIC);
-  if (!hasPlatformTopic(payload.message) && !isEnvironmentQuestion) return createNoMatch();
-  const matches = await searchArticlesFts(env.DB, payload.message);
-  const passages = findRelevantPassages(payload.message, matches);
-  if (!passages.length) return createNoMatch(); // No Workers AI calls, including classifiers or fallbacks.
+  if (!topicTerms.length) return createNoMatch();
+  const matches = (await searchArticlesFts(env.DB, payload.message)).filter(isPlatformArticle);
+  const exactMatches = matches.filter((article) => normalizeTitle(article.title) === normalizeTitle(payload.message));
+  if (exactMatches.length) return formatRelatedPosts(exactMatches, 'I found this post in the archive:');
 
-  const matchedCount = new Set(passages.map(({ article }) => article.id)).size;
-  if (isEnvironmentQuestion && topicTerms.length === 1) {
-    // A bare topic is a request to browse. Show one original passage per article without AI.
-    const selected = passages.filter(({ article }, index) =>
-      passages.findIndex((passage) => passage.article.id === article.id) === index
-    ).slice(0, MAX_SELECTIONS);
-    return formatSelectedPassages(selected, 'none', matchedCount);
+  const titleMatches = matches.filter((article) => hasAllTitleTerms(article, topicTerms));
+  if (topicTerms.length === 1) {
+    if (!titleMatches.length) return createNoMatch();
+    // Browsing is deterministic. Keep title hits even if no usable excerpt fits the passage budget.
+    const browseResult = formatRelatedPosts(titleMatches, 'Here are matching posts from the archive:');
+    const passages = findRelevantPassages(payload.message, titleMatches.slice(0, MAX_SELECTIONS));
+    const selected = chooseBrowsePassages(titleMatches, passages);
+    if (!selected.length) return browseResult;
+    const withExcerpts = formatSelectedPassages(selected, 'none', titleMatches.length);
+    return { ...browseResult, answer: withExcerpts.answer, excerpts: withExcerpts.excerpts };
   }
+
+  const passages = findRelevantPassages(payload.message, matches);
+  const relatedMessage = 'I couldn’t verify a direct answer in the archive, but these posts match your topic:';
+  if (!passages.length) {
+    return titleMatches.length ? formatRelatedPosts(titleMatches, relatedMessage) : createNoMatch();
+  }
+  const matchedCount = new Set(passages.map(({ article }) => article.id)).size;
 
   const model = env.CHAT_MODEL || DEFAULT_CHAT_MODEL;
   const result = await env.AI.run(model as keyof AiModels, {
@@ -164,6 +194,10 @@ export const handleChatTurn = async (env: Env, payload: ChatRequestPayload): Pro
   });
 
   const selected = selectPassages(extractAiText(result).trim(), passages);
-  if (!selected.length) return createNoMatch(model, matchedCount);
+  if (!selected.length) {
+    return titleMatches.length
+      ? formatRelatedPosts(titleMatches, relatedMessage, model, matchedCount)
+      : createNoMatch(model, matchedCount);
+  }
   return formatSelectedPassages(selected, model, matchedCount);
 };
