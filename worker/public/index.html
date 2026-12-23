@@ -43,6 +43,36 @@
       box-sizing: border-box;
     }
 
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: var(--border) transparent;
+    }
+
+    ::-webkit-scrollbar {
+      width: 10px;
+      height: 10px;
+    }
+
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    ::-webkit-scrollbar-thumb {
+      background: var(--border);
+      border-radius: 999px;
+      border: 2px solid transparent;
+      background-clip: padding-box;
+    }
+
+    ::-webkit-scrollbar-thumb:hover {
+      background-color: var(--muted);
+      background-clip: padding-box;
+    }
+
+    ::-webkit-scrollbar-corner {
+      background: transparent;
+    }
+
     html, body {
       margin: 0;
       padding: 0;
@@ -504,6 +534,7 @@
             id="chatInput"
             rows="3"
             maxlength="1000"
+            spellcheck="true"
             aria-label="Ask the Power Platform archive"
             placeholder="Ask about environments, flows, Copilot Studio…"
             required
