@@ -24,10 +24,14 @@ export const extractSearchTerms = (sQuery: string): string[] => {
   return Array.from(new Set(aTokens)).slice(0, 12);
 };
 
-export const buildFtsQuery = (query: string): string =>
-  extractSearchTerms(stripPlatformTopics(query))
-    .map((term) => `"${term}"*`)
-    .join(' OR ');
+// Mirror getTopicTerms: when platform-product stripping empties the query
+// (product-identity questions like "What is Dataverse?"), keep the raw terms so
+// retrieval still runs; article scope is enforced separately by isPlatformArticle.
+export const buildFtsQuery = (query: string): string => {
+  const terms = extractSearchTerms(stripPlatformTopics(query));
+  const effectiveTerms = terms.length ? terms : extractSearchTerms(query);
+  return effectiveTerms.map((term) => `"${term}"*`).join(' OR ');
+};
 
 export const searchArticlesFts = async (
   database: D1Database,
