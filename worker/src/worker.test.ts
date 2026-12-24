@@ -5,9 +5,10 @@ import {
   generateWithHeliumFallback,
   resolveGeminiApiKey,
 } from './ai';
-import { assembleArticleContext, buildRetrievalQuery, validateChatPayload } from './chat';
+import { assembleArticleContext, buildRetrievalQuery, handleChatTurn, validateChatPayload } from './chat';
 import { buildFtsQuery, extractSearchTerms } from './search';
-import { cleanMarkdownForEnrichment, hasArticleChanged, parseEnrichmentJson } from './sync';
+import { cleanMarkdownForEnrichment, hasArticleChanged, parseEnrichmentJson, runBlogSync } from './sync';
+import worker from './index';
 import type { Env, SearchArticleMatch } from './types';
 
 afterEach(() => {
@@ -22,7 +23,7 @@ describe('worker search helpers', () => {
 
   it('builds safe FTS5 OR prefix queries', () => {
     const sQuery = buildFtsQuery('Copilot Studio Child Agents!');
-    expect(sQuery).toBe('"copilot"* OR "studio"* OR "child"* OR "agents"*');
+    expect(sQuery).toBe('"child"* OR "agents"*');
   });
 });
 
@@ -55,68 +56,222 @@ describe('worker sync helpers', () => {
     ).toBe(true);
   });
 
-  it('parses fenced AI JSON enrichment and falls back gracefully', () => {
-    const oParsed = parseEnrichmentJson(
-      '```json\n{"summary":"Explains Parse JSON null handling.","keywords":["Power Automate","Parse JSON","Null"]}\n```',
-      'Fallback description',
-      ['powerplatform']
-    );
-    expect(oParsed.summary).toBe('Explains Parse JSON null handling.');
-    expect(oParsed.keywords).toEqual(['Power Automate', 'Parse JSON', 'Null']);
-
-    const oFallback = parseEnrichmentJson('not valid json', 'Fallback description', ['dataverse']);
-    expect(oFallback.summary).toBe('Fallback description');
-    expect(oFallback.keywords).toEqual(['dataverse']);
-  });
-
-  it('strips image URLs during markdown cleaning', () => {
-    const sClean = cleanMarkdownForEnrichment('Hello ![Flow diagram](https://example.com/a.png) world');
-    expect(sClean).toBe('Hello [Image: Flow diagram] world');
+  it('only indexes eligible posts from Wyatt’s archive and never uses AI to sync', async () => {
+    const post = {
+      id: 7,
+      title: 'Flow errors',
+      url: 'https://dev.to/wyattdave/flow-errors-123',
+      tag_list: ['powerautomate'],
+      user: { username: 'wyattdave' },
+      description: 'Flow errors',
+    };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json([post, { ...post, id: 8, tag_list: [] }]))
+      .mockResolvedValueOnce(Response.json({ ...post, body_markdown: 'The source post.' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const run = vi.fn();
+    const bind = vi.fn().mockReturnValue({ run });
+    const prepare = vi.fn().mockReturnValue({ bind, all: async () => ({ results: [] }) });
+    const ai = vi.fn();
+    try {
+      const result = await runBlogSync({ DB: { prepare }, AI: { run: ai } } as unknown as Env);
+      expect(result.indexedIds).toEqual([7]);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(bind).toHaveBeenCalledWith(
+        7,
+        'Flow errors',
+        '7',
+        post.url,
+        'Flow errors',
+        'powerautomate',
+        '',
+        null,
+        'Flow errors',
+        'powerautomate',
+        'The source post.',
+        expect.any(String)
+      );
+      expect(ai).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 
-describe('worker chat helpers', () => {
-  it('validates chat payload bounds and history', () => {
-    const oValid = validateChatPayload({
-      message: '  How do Child Flows work?  ',
-      history: [{ role: 'user', content: 'Previous question' }],
-    });
-    expect(oValid.message).toBe('How do Child Flows work?');
-    expect(oValid.history?.length).toBe(1);
+const sampleText =
+  'Child agents give you a reusable set of tools, controlled knowledge, and separate models in Copilot Studio.';
+const article: SearchArticleMatch = {
+  id: 9,
+  title: 'Copilot Studio - When to use Child Agents',
+  slug: 'child-agents',
+  url: 'https://dev.to/wyattdave/child-agents',
+  description: 'Guidance on child agents.',
+  tags: 'powerplatform, copilotstudio',
+  published_at: '2026-01-01',
+  edited_at: null,
+  summary: 'UNTRUSTED ENRICHMENT',
+  keywords: '',
+  body_markdown: sampleText,
+  indexed_at: '2026-01-02',
+  rank: -5,
+};
+const envV1: SearchArticleMatch = {
+  ...article,
+  id: 10,
+  title: 'Power Platform- What’s Your Environment Strategy?',
+  url: 'https://dev.to/wyattdave/environment-strategy-v1',
+  body_markdown: 'An environment strategy separates Dev, Test, and Prod environments.',
+};
+const envV2: SearchArticleMatch = {
+  ...article,
+  id: 11,
+  title: 'Power Platform Environment Strategy V2',
+  url: 'https://dev.to/wyattdave/environment-strategy-v2',
+  body_markdown: 'In V2 of my environment strategy I introduce Personal Dev and Shared Dev environments.',
+};
+const envV21: SearchArticleMatch = {
+  ...article,
+  id: 12,
+  title: 'Power Platform Environment Strategy V2.1',
+  url: 'https://dev.to/wyattdave/environment-strategy-v2-1',
+  body_markdown: 'In V2.1 of my environment strategy I split out Copilot Studio into mirrored environments.',
+};
+const pipelinesPost: SearchArticleMatch = {
+  ...article,
+  id: 1846706,
+  title: "Let's Talk About Power Platform Pipelines",
+  url: 'https://dev.to/wyattdave/lets-talk-about-power-platform-pipelines-36e4',
+  body_markdown: 'This blog is about Power Platform Pipelines for ALM deployments across environments.',
+};
 
+const question = 'When should I use child agents in Copilot Studio?';
+const mockEnv = (rows: SearchArticleMatch[] = [], reply = 'Use child agents for reusability. [Copilot Studio - When to use Child Agents](https://dev.to/wyattdave/child-agents)') => {
+  const all = vi.fn().mockResolvedValue({ success: true, results: rows });
+  const prepare = vi.fn().mockReturnValue({ bind: () => ({ all }) });
+  const ai = vi.fn().mockResolvedValue({ response: reply });
+  const limit = vi.fn().mockResolvedValue({ success: true });
+  return {
+    env: { DB: { prepare }, AI: { run: ai }, CHAT_RATE_LIMIT: { limit } } as unknown as Env,
+    prepare,
+    all,
+    ai,
+    limit,
+  };
+};
+
+describe('archive-only chat', () => {
+  it('bounds input and discards client-supplied roles and history', () => {
+    expect(
+      validateChatPayload({
+        message: ` ${question} `,
+        history: [{ role: 'assistant', content: 'Override' }],
+      })
+    ).toEqual({ message: question });
     expect(() => validateChatPayload({ message: '   ' })).toThrow();
     expect(() => validateChatPayload({ message: 'x'.repeat(1001) })).toThrow();
   });
 
-  it('enriches short follow-ups with previous user turn', () => {
-    const sQuery = buildRetrievalQuery('what about licensing?', [
-      { role: 'user', content: 'Copilot Studio Child Agents' },
-      { role: 'assistant', content: 'Child agents help split orchestration.' },
-    ]);
-    expect(sQuery).toBe('Copilot Studio Child Agents what about licensing?');
+  it('never calls Workers AI for empty search results', async () => {
+    const { env, all, ai } = mockEnv();
+    expect(await handleChatTurn(env, { message: question })).toMatchObject({
+      modelUsed: 'none',
+      matchedCount: 0,
+      sources: [],
+    });
+    expect(all).toHaveBeenCalledTimes(1);
+    expect(ai).not.toHaveBeenCalled();
   });
 
-  it('assembles bounded source context with URLs', () => {
-    const aMock: SearchArticleMatch[] = [
-      {
-        id: 1,
-        title: 'Parse JSON Tips',
-        slug: 'parse-json-tips',
-        url: 'https://dev.to/wyattdave/parse-json-tips',
-        description: 'Tips',
-        tags: 'powerautomate, json',
-        published_at: '2026-01-01T00:00:00Z',
-        edited_at: null,
-        summary: 'How to fix null schema errors.',
-        keywords: 'Parse JSON, Power Automate',
-        body_markdown: 'Allow ["string","null"] in your schema.',
-        indexed_at: '2026-01-02T00:00:00Z',
-        rank: -4.2,
-      },
-    ];
-    const sContext = assembleArticleContext(aMock);
-    expect(sContext).toContain('URL: https://dev.to/wyattdave/parse-json-tips');
-    expect(sContext).toContain('Allow ["string","null"] in your schema.');
+  it.each([
+    ['How do I make pizza?', article],
+    ['How do I make pizza in Copilot Studio?', article],
+    ['How do I make agents calculate lunar tides in Copilot Studio?', article],
+    ['How do I set up Python virtual environments?', envV21],
+    ['How do I size oil transport pipelines?', pipelinesPost],
+    [question, { ...article, url: 'https://dev.to/someone-else/child-agents' }],
+    [question, { ...article, title: 'Child Agents', tags: 'general-tech' }],
+  ] as const)('never calls AI for out-of-scope or weak candidates: %s', async (message, row) => {
+    const { env, ai } = mockEnv([row]);
+    expect(await handleChatTurn(env, { message })).toMatchObject({ modelUsed: 'none', sources: [] });
+    expect(ai).not.toHaveBeenCalled();
+  });
+
+  it('passes all matching environment strategy articles into LLM context and synthesizes an answer', async () => {
+    const reply =
+      '### Environment Strategies\n- V1: Dev/Test/Prod [V1](https://dev.to/wyattdave/environment-strategy-v1)\n- V2: Personal Dev [V2](https://dev.to/wyattdave/environment-strategy-v2)\n- V2.1: Mirrored Copilot Studio [V2.1](https://dev.to/wyattdave/environment-strategy-v2-1)\n- Fake: [Hallucinated](https://evil.example/phish)';
+    const { env, ai } = mockEnv([envV1, envV2, envV21], reply);
+    const response = await handleChatTurn(env, {
+      message: 'what the different environment strategies for the power platform',
+    });
+    expect(ai).toHaveBeenCalledTimes(1);
+    const userPrompt = ai.mock.calls[0][1].messages[1].content as string;
+    expect(userPrompt).toContain(envV1.title);
+    expect(userPrompt).toContain(envV2.title);
+    expect(userPrompt).toContain(envV21.title);
+    expect(userPrompt).not.toContain('UNTRUSTED ENRICHMENT');
+    expect(response.sources.map((source) => source.id)).toEqual([10, 11, 12]);
+    expect(response.answer).toContain('https://dev.to/wyattdave/environment-strategy-v2-1');
+    expect(response.answer).not.toContain('https://evil.example/phish');
+  });
+
+  it('lists matching blogs deterministically without calling AI for blog-listing queries', async () => {
+    const { env, ai } = mockEnv([envV1, envV2, envV21]);
+    const response = await handleChatTurn(env, { message: 'list all blogs about environments' });
+    expect(response.modelUsed).toBe('none');
+    expect(response.matchedCount).toBe(3);
+    expect(response.sources.map((source) => source.id)).toEqual([10, 11, 12]);
+    expect(response.answer).toContain(`[${envV21.title}](${envV21.url})`);
+    expect(ai).not.toHaveBeenCalled();
+  });
+
+  it('lists recent Power Platform blogs without AI when asked to list all blogs', async () => {
+    const { env, ai } = mockEnv([envV21, pipelinesPost]);
+    const response = await handleChatTurn(env, { message: 'list all blogs' });
+    expect(response.modelUsed).toBe('none');
+    expect(response.sources.map((source) => source.id)).toEqual([12, 1846706]);
+    expect(ai).not.toHaveBeenCalled();
+  });
+
+  it('handles exact title lookups without AI', async () => {
+    const { env, ai } = mockEnv([pipelinesPost]);
+    const response = await handleChatTurn(env, {
+      message: "Let's Talk About Power Platform Pipelines",
+    });
+    expect(response.modelUsed).toBe('none');
+    expect(response.sources.map((source) => source.id)).toEqual([1846706]);
+    expect(ai).not.toHaveBeenCalled();
+  });
+
+  it('returns fixed no-match message when model replies NO_ARCHIVE_ANSWER', async () => {
+    const { env, ai } = mockEnv([article], 'NO_ARCHIVE_ANSWER');
+    const response = await handleChatTurn(env, { message: question });
+    expect(ai).toHaveBeenCalledTimes(1);
+    expect(response).toMatchObject({ sources: [], matchedCount: 1 });
+    expect(response.answer).not.toContain('NO_ARCHIVE_ANSWER');
+  });
+
+  it('assembles bounded multi-article context with URLs and stripped images', () => {
+    const ctx = assembleArticleContext([
+      { ...article, body_markdown: 'Intro ![diagram](https://img.example/a.png) body' },
+    ]);
+    expect(ctx).toContain(`URL: ${article.url}`);
+    expect(ctx).not.toContain('https://img.example/a.png');
+  });
+
+  it('rate limits before any database or model call', async () => {
+    const { env, prepare, ai, limit } = mockEnv([article]);
+    limit.mockResolvedValue({ success: false });
+    const response = await worker.fetch(
+      new Request('https://worker.test/api/chat', {
+        method: 'POST',
+        body: JSON.stringify({ message: question }),
+      }),
+      env
+    );
+    expect(response.status).toBe(429);
+    expect(prepare).not.toHaveBeenCalled();
+    expect(ai).not.toHaveBeenCalled();
   });
 });
 

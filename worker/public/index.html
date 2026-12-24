@@ -43,6 +43,36 @@
       box-sizing: border-box;
     }
 
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: var(--border) transparent;
+    }
+
+    ::-webkit-scrollbar {
+      width: 10px;
+      height: 10px;
+    }
+
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    ::-webkit-scrollbar-thumb {
+      background: var(--border);
+      border-radius: 999px;
+      border: 2px solid transparent;
+      background-clip: padding-box;
+    }
+
+    ::-webkit-scrollbar-thumb:hover {
+      background-color: var(--muted);
+      background-clip: padding-box;
+    }
+
+    ::-webkit-scrollbar-corner {
+      background: transparent;
+    }
+
     html, body {
       margin: 0;
       padding: 0;
@@ -65,9 +95,18 @@
       max-width: 780px;
       margin: 0 auto;
       min-height: 100vh;
+      min-height: 100dvh;
       display: flex;
       flex-direction: column;
       padding: 28px 22px 24px;
+    }
+
+    .page:has(.empty[hidden]) {
+      height: 100dvh;
+    }
+
+    [hidden] {
+      display: none !important;
     }
 
     .topbar {
@@ -98,7 +137,7 @@
 
     .brand-title {
       margin: 0;
-      font-family: "Newsreader", serif;
+      font-family: "Manrope", sans-serif;
       font-size: 23px;
       font-weight: 600;
       line-height: 1.1;
@@ -154,6 +193,7 @@
 
     .feed {
       flex: 1;
+      min-height: 0;
       display: flex;
       flex-direction: column;
       gap: 22px;
@@ -180,15 +220,15 @@
 
     .empty h2 {
       margin: 0 0 8px;
-      font-family: "Newsreader", serif;
-      font-size: 35px;
-      font-weight: 400;
+      font-family: "Manrope", sans-serif;
+      font-size: clamp(27px, 5vw, 39px);
+      font-weight: 700;
       letter-spacing: -0.02em;
       line-height: 1.15;
     }
 
     .empty h2 em {
-      font-style: italic;
+      font-style: normal;
       color: var(--accent);
     }
 
@@ -266,6 +306,20 @@
     .msg-body {
       font-size: 15px;
       line-height: 1.65;
+    }
+
+    .archive-excerpt {
+      margin: 0 0 14px;
+      padding-inline-start: 12px;
+      border-inline-start: 2px solid currentColor;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    .archive-excerpt cite {
+      display: block;
+      margin-top: 6px;
+      font-size: 0.85em;
     }
 
     .msg-body p {
@@ -368,23 +422,33 @@
       padding-top: 16px;
       display: flex;
       gap: 10px;
-      align-items: center;
+      align-items: flex-end;
     }
 
-    .composer input {
+    .empty .composer {
+      border-top: 0;
+      padding-top: 0;
+      max-width: 620px;
+      margin: 0 auto 18px;
+    }
+
+    .composer textarea {
       flex: 1;
+      min-width: 0;
       border: 1px solid var(--border);
       background: var(--surface);
       color: var(--text);
-      border-radius: 999px;
+      border-radius: 18px;
       padding: 13px 18px;
       font-family: "Manrope", sans-serif;
       font-size: 14.5px;
+      line-height: 1.5;
+      resize: none;
       outline: none;
       transition: border-color 0.18s ease;
     }
 
-    .composer input:focus {
+    .composer textarea:focus {
       border-color: var(--accent);
     }
 
@@ -437,8 +501,8 @@
         flex-wrap: wrap;
       }
 
-      .empty h2 {
-        font-size: 27px;
+      .send-btn {
+        padding-inline: 16px;
       }
     }
   </style>
@@ -460,30 +524,34 @@
       </div>
     </header>
 
-    <main class="feed" id="chatFeed" aria-live="polite">
-      <section class="empty" id="emptyState">
-        <img class="empty-portrait" src="/dev.to.png" alt="David Wyatt" />
-        <h2>Ask the <em>Power Platform</em> archive.</h2>
-        <p>Answers grounded strictly in David Wyatt’s Dev.to technical articles — with direct source links on every reply.</p>
-        <div class="quick-row">
-          <button type="button" class="quick-chip" data-quick-prompt="Power Automate exception handling best practices">Exception handling in flows</button>
-          <button type="button" class="quick-chip" data-quick-prompt="When should I use Child Agents in Copilot Studio?">Copilot Studio Child Agents</button>
-          <button type="button" class="quick-chip" data-quick-prompt="How do I manage Copilot Credit consumption?">Copilot Credit costs</button>
-        </div>
-      </section>
-    </main>
+    <section class="empty" id="emptyState" aria-labelledby="archiveHeading">
+      <img class="empty-portrait" src="/dev.to.png" alt="David Wyatt" />
+      <h2 id="archiveHeading">Ask the <em>Power Platform</em> archive.</h2>
+      <p>Find answers in David Wyatt’s Dev.to posts, with links to the original articles.</p>
+      <div id="emptyComposer">
+        <form class="composer" id="chatForm">
+          <textarea
+            id="chatInput"
+            rows="3"
+            maxlength="1000"
+            spellcheck="true"
+            aria-label="Ask the Power Platform archive"
+            placeholder="Ask about environments, flows, Copilot Studio…"
+            required
+          ></textarea>
+          <button type="submit" class="send-btn" id="sendBtn">Ask</button>
+        </form>
+      </div>
+      <div class="quick-row">
+        <button type="button" class="quick-chip" data-quick-prompt="What’s the best environment strategy?">Environment strategy</button>
+        <button type="button" class="quick-chip" data-quick-prompt="Power Automate exception handling best practices">Exception handling in flows</button>
+        <button type="button" class="quick-chip" data-quick-prompt="When should I use Child Agents in Copilot Studio?">Copilot Studio Child Agents</button>
+        <button type="button" class="quick-chip" data-quick-prompt="How do I manage Copilot Credit consumption in Copilot Studio?">Copilot Credit costs</button>
+      </div>
+    </section>
 
-    <form class="composer" id="chatForm">
-      <input
-        id="chatInput"
-        type="text"
-        maxlength="1000"
-        placeholder="Ask a question about Power Automate, Power Apps, Copilot Studio..."
-        autocomplete="off"
-        required
-      />
-      <button type="submit" class="send-btn" id="sendBtn">Ask</button>
-    </form>
+    <main class="feed" id="chatFeed" aria-live="polite" hidden></main>
+    <div id="chatComposer" hidden></div>
   </div>
 
   <script>
@@ -522,9 +590,10 @@
       const eThemeBtn = document.getElementById('themeToggleBtn');
       const eResetBtn = document.getElementById('resetChatBtn');
       const eEmptyState = document.getElementById('emptyState');
+      const eEmptyComposer = document.getElementById('emptyComposer');
+      const eChatComposer = document.getElementById('chatComposer');
       const eArchiveSub = document.getElementById('archiveSub');
 
-      let aHistory = [];
       let bBusy = false;
 
       const escapeHtml = (sInput) =>
@@ -562,18 +631,48 @@
             const sTrimmed = sBlock.trim();
             if (!sTrimmed) return '';
             if (sTrimmed.startsWith('@@CODE_')) return sTrimmed;
-            if (/^###\s+/.test(sTrimmed)) {
-              return '<h4>' + sTrimmed.replace(/^###\s+/, '') + '</h4>';
-            }
             const aLines = sTrimmed.split('\n');
-            if (aLines.every((sLine) => /^[-*]\s+/.test(sLine.trim()))) {
-              return (
-                '<ul>' +
-                aLines.map((sLine) => '<li>' + sLine.trim().replace(/^[-*]\s+/, '') + '</li>').join('') +
-                '</ul>'
-              );
-            }
-            return '<p>' + sTrimmed.replace(/\n/g, '<br />') + '</p>';
+            const aParts = [];
+            let aList = [];
+            let sListTag = '';
+
+            const flushList = () => {
+              if (aList.length) {
+                aParts.push('<' + sListTag + '>' + aList.join('') + '</' + sListTag + '>');
+                aList = [];
+                sListTag = '';
+              }
+            };
+
+            aLines.forEach((sLine) => {
+              const sClean = sLine.trim();
+              if (!sClean) return;
+              const oHeading = sClean.match(/^#{1,4}\s+(.+)$/);
+              if (oHeading) {
+                flushList();
+                aParts.push('<h4>' + oHeading[1] + '</h4>');
+                return;
+              }
+              const oBullet = sClean.match(/^[-*]\s+(.+)$/);
+              if (oBullet) {
+                if (sListTag && sListTag !== 'ul') flushList();
+                sListTag = 'ul';
+                aList.push('<li>' + oBullet[1] + '</li>');
+                return;
+              }
+              const oOrdered = sClean.match(/^\d+\.\s+(.+)$/);
+              if (oOrdered) {
+                if (sListTag && sListTag !== 'ol') flushList();
+                sListTag = 'ol';
+                aList.push('<li>' + oOrdered[1] + '</li>');
+                return;
+              }
+              flushList();
+              aParts.push('<p>' + sClean + '</p>');
+            });
+
+            flushList();
+            return aParts.join('');
           })
           .join('');
 
@@ -612,10 +711,18 @@
         eInstallBtn.disabled = bNext;
       };
 
-      const appendMessage = (sRole, sMarkdown, aSources = []) => {
-        eEmptyState.hidden = true;
+      const setChatStarted = (hasStarted) => {
+        if (eEmptyState.hidden === hasStarted) return;
+        (hasStarted ? eChatComposer : eEmptyComposer).appendChild(eForm);
+        eEmptyState.hidden = hasStarted;
+        eFeed.hidden = !hasStarted;
+        eChatComposer.hidden = !hasStarted;
+      };
+
+      const appendMessage = (sRole, sMarkdown, aSources = [], aExcerpts = []) => {
+        setChatStarted(true);
         const eMsg = document.createElement('article');
-        eMsg.className = 'msg msg-' + sRole;
+        eMsg.className = 'msg msg-' + (sRole === 'install' ? 'assistant' : sRole);
 
         const eRole = document.createElement('div');
         eRole.className = 'msg-role';
@@ -623,7 +730,12 @@
 
         const eBody = document.createElement('div');
         eBody.className = 'msg-body';
-        eBody.innerHTML = renderMarkdown(sMarkdown);
+        if (sRole === 'user') {
+          eBody.textContent = sMarkdown;
+          eBody.style.whiteSpace = 'pre-wrap';
+        } else {
+          eBody.innerHTML = renderMarkdown(sMarkdown);
+        }
 
         eMsg.appendChild(eRole);
         eMsg.appendChild(eBody);
@@ -649,7 +761,6 @@
       };
 
       const appendTyping = () => {
-        eEmptyState.hidden = true;
         const eMsg = document.createElement('article');
         eMsg.className = 'msg msg-assistant';
         eMsg.innerHTML =
@@ -680,7 +791,7 @@
           const eTyping = appendTyping();
           await delayMs(480);
           eTyping.remove();
-          appendMessage('assistant', INSTALL_REPLY_MARKDOWN, [
+          appendMessage('install', INSTALL_REPLY_MARKDOWN, [
             { title: '@wyattdave/blogs on npm', url: NPM_PACKAGE_URL },
           ]);
         } finally {
@@ -704,7 +815,6 @@
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               message: sQuestion,
-              history: aHistory.slice(-4),
             }),
           });
 
@@ -719,12 +829,7 @@
             return;
           }
 
-          appendMessage('assistant', oData.answer || 'No response returned.', oData.sources || []);
-          aHistory.push({ role: 'user', content: sQuestion });
-          aHistory.push({ role: 'assistant', content: oData.answer || '' });
-          if (aHistory.length > 8) {
-            aHistory = aHistory.slice(-8);
-          }
+          appendMessage('assistant', oData.answer || 'No response returned.', oData.sources || [], oData.excerpts || []);
         } catch {
           eTyping.remove();
           appendMessage(
@@ -757,7 +862,7 @@
       });
 
       eInput.addEventListener('keydown', (oEvent) => {
-        if (oEvent.key === 'Enter' && !oEvent.shiftKey) {
+        if (oEvent.key === 'Enter' && !oEvent.shiftKey && !oEvent.isComposing) {
           oEvent.preventDefault();
           submitQuestion(eInput.value);
         }
@@ -773,9 +878,10 @@
 
       eResetBtn.addEventListener('click', () => {
         if (bBusy) return;
-        aHistory = [];
-        Array.from(eFeed.querySelectorAll('.msg')).forEach((eNode) => eNode.remove());
-        eEmptyState.hidden = false;
+        eFeed.replaceChildren();
+        eForm.reset();
+        setChatStarted(false);
+        eInput.focus();
       });
 
       document.querySelectorAll('[data-quick-prompt]').forEach((eBtn) => {

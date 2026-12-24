@@ -8,14 +8,13 @@ directory = "./public"
 binding = "ASSETS"
 
 [vars]
-DEVTO_USERNAME = "wyattdave"
 DEVTO_USER_AGENT = "wyattdave-blog-bot/1.0"
 SYNC_BATCH_LIMIT = "12"
 GEMINI_MODEL = "gemini-helium"
 GEMINI_INDEX_MODEL = "gemini-helium"
 GEMINI_THINKING_LEVEL = "low"
 INDEX_MODEL = "@cf/meta/llama-3.2-3b-instruct"
-CHAT_MODEL = "@cf/meta/llama-3.1-8b-instruct-fp8"
+CHAT_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
 CHAT_FALLBACK_MODEL = "@cf/meta/llama-4-scout-17b-16e-instruct"
 
 [ai]
@@ -24,7 +23,12 @@ binding = "AI"
 [[d1_databases]]
 binding = "DB"
 database_name = "wyattdave-blogs"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+database_id = "02f0405a-9565-43b9-a908-b85ee61553c4"
+
+[[ratelimits]]
+name = "CHAT_RATE_LIMIT"
+namespace_id = "6011"
+simple = { limit = 12, period = 60 }
 
 # Cloudflare Secrets Store (key vault) binding for Google Gemini Helium API key.
 # Create your secret once in the Cloudflare dashboard or via Wrangler:

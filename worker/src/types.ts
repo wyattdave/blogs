@@ -8,12 +8,10 @@ export interface Env {
   GEMINI_INDEX_MODEL?: string;
   GEMINI_THINKING_LEVEL?: string;
   GEMINI_API_BASE_URL?: string;
-  DEVTO_USERNAME?: string;
   DEVTO_USER_AGENT?: string;
   SYNC_BATCH_LIMIT?: string;
-  INDEX_MODEL?: string;
   CHAT_MODEL?: string;
-  CHAT_FALLBACK_MODEL?: string;
+  CHAT_RATE_LIMIT: RateLimit;
 }
 
 export interface DevToArticleSummary {
@@ -25,6 +23,7 @@ export interface DevToArticleSummary {
   tag_list: string[] | string;
   published_timestamp: string;
   edited_at: string | null;
+  user?: { username: string };
 }
 
 export interface DevToArticleDetail extends DevToArticleSummary {
@@ -51,14 +50,8 @@ export interface SearchArticleMatch extends StoredArticle {
   rank: number;
 }
 
-export interface ChatHistoryTurn {
-  role: 'user' | 'assistant';
-  content: string;
-}
-
 export interface ChatRequestPayload {
   message: string;
-  history?: ChatHistoryTurn[];
 }
 
 export interface ChatSourceCitation {

@@ -72,6 +72,10 @@ export default {
       try {
         const oRawBody = await oRequest.json().catch(() => null);
         const oPayload = validateChatPayload(oRawBody);
+        const key = oRequest.headers.get('CF-Connecting-IP') || 'unknown-client';
+        if (!(await oEnv.CHAT_RATE_LIMIT.limit({ key })).success) {
+          return createJsonResponse({ error: 'Too many questions. Try again in a minute.' }, 429);
+        }
         const oChatResponse = await handleChatTurn(oEnv, oPayload);
         return createJsonResponse(oChatResponse, 200);
       } catch (oError) {
@@ -86,7 +90,9 @@ export default {
         }
         const sMessage = oError instanceof Error ? oError.message : 'Invalid chat request.';
         const iStatus = sMessage.startsWith('Field ') || sMessage.startsWith('Request body') ? 400 : 500;
-        return createJsonResponse({ error: sMessage }, iStatus);
+        if (iStatus === 400) return createJsonResponse({ error: sMessage }, 400);
+        console.error('Chat request failed:', oError);
+        return createJsonResponse({ error: 'Archive chat is temporarily unavailable.' }, 500);
       }
     }
 

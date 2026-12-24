@@ -1,11 +1,11 @@
-# wyattdave Power Platform Blog Knowledge Suite
+# @wyattdave/blogs
 
-Two companion tools powered by David Wyatt's (`@wyattdave`) Dev.to technical blog archive:
+Local SQLite index and agent-friendly CLI for David Wyatt's (`@wyattdave`) Power Platform Dev.to technical blog archive.
 
-1. **`worker/` — Cloudflare Workers Web UI + AI Chatbot API** (ready for single-command deployment via `wrangler deploy`, not yet pushed). Serves `worker/public/index.html` + `dev.to.png` as Cloudflare Workers Static Assets alongside `/api/chat`, `/api/sync`, `/api/stats`, `/api/health`, D1 `FTS5`, and a daily Cron trigger. Tries **Google Gemini Helium (`gemini-helium`)** free tier first via an API key stored in **Cloudflare Secrets Store** (key vault) and automatically flips over to **Cloudflare Workers AI** (`@cf/meta/llama-3.1-8b-instruct-fp8` / `@cf/meta/llama-4-scout-17b-16e-instruct`) if Gemini Helium returns an error or is unavailable.
-2. **`cli/` — `@wyattdave/blogs` npm CLI** (ready to publish via `npm run cli:publish`). Zero runtime dependencies (`node:sqlite`), indexes on install, auto-refreshes once per day, and provides concept-aware BM25 search, formatted terminal reading, interactive pagination, and `--json` output for AI agents.
+1. **`worker/` — Cloudflare Workers Web UI + AI Chatbot API** (ready for single-command deployment via `wrangler deploy`, not yet pushed). Serves `worker/public/index.html` + `dev.to.png` as Cloudflare Workers Static Assets alongside `/api/chat`, `/api/sync`, `/api/stats`, `/api/health`, D1 `FTS5`, and a daily Cron trigger. Tries **Google Gemini Helium (`gemini-helium`)** free tier first via an API key stored in **Cloudflare Secrets Store** (key vault) and automatically flips over to **Cloudflare Workers AI** (`@cf/meta/llama-3.3-70b-instruct-fp8-fast` / `@cf/meta/llama-4-scout-17b-16e-instruct`) if Gemini Helium returns an error or is unavailable.
+2. **`cli/` — `@wyattdave/blogs` npm CLI** (ready to publish via `npm run cli:publish`). Zero runtime dependencies (`node:sqlite`), indexes to `~/.wyattblog/blogs.sqlite` on install, auto-refreshes once per day, and provides concept-aware BM25 search, formatted terminal reading, interactive pagination, and `--json` output with full Markdown bodies for AI agents.
 
----
+## Quick Start
 
 ## Repository Structure
 
@@ -25,7 +25,7 @@ Two companion tools powered by David Wyatt's (`@wyattdave`) Dev.to technical blo
 │       ├── ai.ts             # Google Gemini Helium primary + Cloudflare Workers AI fallback + Secrets Store resolver
 │       ├── sync.ts           # Dev.to delta sync, rate limits, Helium-first / Llama 3.2 3B enrichment
 │       ├── search.ts         # Zero-Neuron D1 FTS5 BM25 retrieval + LIKE fallback
-│       ├── chat.ts           # Input validation, context budgeting, Helium-first / Llama 3.1 8B generation
+│       ├── chat.ts           # Input validation, context budgeting, Helium-first / Llama 3.3 70B generation
 │       └── types.ts          # Shared TypeScript interfaces
 └── cli/                      # Part 2: Publishable npm package (@wyattdave/blogs)
     ├── package.json          # Scoped @wyattdave/blogs config, bin, files, postinstall
@@ -138,15 +138,46 @@ Once published, anyone (or any AI agent) can use it immediately via:
 
 ```bash
 npx @wyattdave/blogs query "power automate exception handling"
-# or
-npm install -g @wyattdave/blogs
-wyattblog list
 ```
 
----
-
-## Verification & Tests
+Or install globally:
 
 ```bash
-npm test
+npm install -g @wyattdave/blogs
 ```
+
+## Commands
+
+```bash
+# Concept-aware BM25 search (synonyms, stemming, typo tolerance)
+wyattblog query "power automate exception handling"
+wyattblog query "copilot studio child agents" --limit 3 --json
+
+# Browse blogs (interactive 25-post pager: n=next, p=prev, f=first, l=last, r <#>=read, o <#>=open)
+wyattblog list
+wyattblog list --page 2
+wyattblog list --last
+wyattblog list --tag powerautomate --all
+
+# List tags or posts for a tag
+wyattblog tags
+wyattblog tags copilotstudio
+
+# Read formatted Markdown right in the terminal
+wyattblog read 1329073
+wyattblog read "power automate exception handling" --pager
+wyattblog view 1329073 --raw
+
+# Open in browser (or --terminal to stay in terminal)
+wyattblog open 1329073
+wyattblog open 1329073 --terminal
+
+# Force refresh (add --full to pre-cache all full Markdown bodies offline)
+wyattblog refresh
+wyattblog refresh --full
+wyattblog status
+```
+
+## Requirements
+
+Node.js `>= 22.5.0` (for built-in `node:sqlite`).
