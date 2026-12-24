@@ -1,4 +1,4 @@
-import { extractAiText } from './sync';
+import { DEFAULT_GEMINI_MODEL, generateWithHeliumFallback, type AiChatMessage } from './ai';
 import { searchArticlesFts } from './search';
 import type {
   ChatHistoryTurn,
@@ -19,6 +19,7 @@ export interface ChatResponsePayload {
   answer: string;
   sources: ChatSourceCitation[];
   modelUsed: string;
+  providerUsed: 'google-helium' | 'cloudflare-workers-ai' | 'none';
   matchedCount: number;
 }
 
@@ -136,42 +137,6 @@ const buildSystemPrompt = (sArticleContext: string): string =>
     sArticleContext,
   ].join('\n');
 
-const runGenerationWithFallback = async (
-  oEnv: Env,
-  aMessages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>
-): Promise<{ answer: string; modelUsed: string }> => {
-  const sPrimaryModel = oEnv.CHAT_MODEL || DEFAULT_CHAT_MODEL;
-  const sFallbackModel = oEnv.CHAT_FALLBACK_MODEL || DEFAULT_FALLBACK_MODEL;
-
-  try {
-    const oPrimaryResult = await oEnv.AI.run(sPrimaryModel as keyof AiModels, {
-      messages: aMessages,
-      max_tokens: 900,
-      temperature: 0.2,
-    });
-    const sText = extractAiText(oPrimaryResult).trim();
-    if (sText) {
-      return { answer: sText, modelUsed: sPrimaryModel };
-    }
-  } catch (oPrimaryError) {
-    if (!sFallbackModel || sFallbackModel === sPrimaryModel) {
-      throw oPrimaryError;
-    }
-    const oFallbackResult = await oEnv.AI.run(sFallbackModel as keyof AiModels, {
-      messages: aMessages,
-      max_tokens: 900,
-      temperature: 0.2,
-    });
-    const sFallbackText = extractAiText(oFallbackResult).trim();
-    if (sFallbackText) {
-      return { answer: sFallbackText, modelUsed: sFallbackModel };
-    }
-    throw oPrimaryError;
-  }
-
-  throw new Error('Workers AI returned an empty response.');
-};
-
 export const handleChatTurn = async (
   oEnv: Env,
   oPayload: ChatRequestPayload
@@ -186,23 +151,33 @@ export const handleChatTurn = async (
         "I couldn't find a matching post in David Wyatt's (`wyattdave`) indexed Dev.to blog archive for that question. Try rephrasing with specific Power Platform terms like **Power Automate**, **Parse JSON**, **Copilot Studio**, **Dataverse**, **Office Scripts**, or **Child Flows**.",
       sources: [],
       modelUsed: 'none (zero-neuron fallback)',
+      providerUsed: 'none',
       matchedCount: 0,
     };
   }
 
   const sArticleContext = assembleArticleContext(aMatches);
-  const aMessages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
+  const aMessages: AiChatMessage[] = [
     { role: 'system', content: buildSystemPrompt(sArticleContext) },
     ...aHistory.map((oTurn) => ({ role: oTurn.role, content: oTurn.content })),
     { role: 'user', content: oPayload.message },
   ];
 
-  const oGeneration = await runGenerationWithFallback(oEnv, aMessages);
+  const oGeneration = await generateWithHeliumFallback(oEnv, {
+    messages: aMessages,
+    maxTokens: 900,
+    temperature: 0.2,
+    geminiModel: oEnv.GEMINI_MODEL || DEFAULT_GEMINI_MODEL,
+    geminiThinkingLevel: oEnv.GEMINI_THINKING_LEVEL,
+    cloudflarePrimaryModel: oEnv.CHAT_MODEL || DEFAULT_CHAT_MODEL,
+    cloudflareFallbackModel: oEnv.CHAT_FALLBACK_MODEL || DEFAULT_FALLBACK_MODEL,
+  });
 
   return {
-    answer: oGeneration.answer,
+    answer: oGeneration.text,
     sources: mapCitations(aMatches),
     modelUsed: oGeneration.modelUsed,
+    providerUsed: oGeneration.providerUsed,
     matchedCount: aMatches.length,
   };
 };

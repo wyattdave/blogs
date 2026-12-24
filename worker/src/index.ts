@@ -1,3 +1,4 @@
+import { resolveGeminiApiKey } from './ai';
 import { handleChatTurn, validateChatPayload } from './chat';
 import { getArchiveStats } from './search';
 import { runBlogSync } from './sync';
@@ -47,9 +48,12 @@ export default {
     }
 
     if (sMethod === 'GET' && sPath === '/api/health') {
+      const sGeminiKey = await resolveGeminiApiKey(oEnv);
       return createJsonResponse({
         status: 'ok',
         service: 'wyattdave-blog-chatbot',
+        primaryProvider: sGeminiKey ? 'google-helium' : 'cloudflare-workers-ai',
+        fallbackProvider: 'cloudflare-workers-ai',
         timestamp: new Date().toISOString(),
       });
     }
@@ -75,7 +79,7 @@ export default {
           return createJsonResponse(
             {
               error:
-                'Daily Cloudflare Workers AI free-tier Neuron quota has been reached. Please try again tomorrow or use the local @wyattdave/blogs CLI.',
+                'Both Google Gemini Helium and Cloudflare Workers AI free-tier quotas have been reached. Please try again later or use the local @wyattdave/blogs CLI.',
             },
             429
           );

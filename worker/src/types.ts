@@ -3,6 +3,11 @@ export interface Env {
   DB: D1Database;
   ASSETS?: Fetcher;
   ADMIN_SECRET?: string;
+  GEMINI_API_KEY?: SecretsStoreSecret | string;
+  GEMINI_MODEL?: string;
+  GEMINI_INDEX_MODEL?: string;
+  GEMINI_THINKING_LEVEL?: string;
+  GEMINI_API_BASE_URL?: string;
   DEVTO_USERNAME?: string;
   DEVTO_USER_AGENT?: string;
   SYNC_BATCH_LIMIT?: string;

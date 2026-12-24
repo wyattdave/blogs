@@ -1,8 +1,18 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  buildGeminiGenerateContentBody,
+  extractGeminiText,
+  generateWithHeliumFallback,
+  resolveGeminiApiKey,
+} from './ai';
 import { assembleArticleContext, buildRetrievalQuery, validateChatPayload } from './chat';
 import { buildFtsQuery, extractSearchTerms } from './search';
 import { cleanMarkdownForEnrichment, hasArticleChanged, parseEnrichmentJson } from './sync';
-import type { SearchArticleMatch } from './types';
+import type { Env, SearchArticleMatch } from './types';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe('worker search helpers', () => {
   it('extracts meaningful Power Platform search tokens without stop words', () => {
@@ -107,5 +117,164 @@ describe('worker chat helpers', () => {
     const sContext = assembleArticleContext(aMock);
     expect(sContext).toContain('URL: https://dev.to/wyattdave/parse-json-tips');
     expect(sContext).toContain('Allow ["string","null"] in your schema.');
+  });
+});
+
+describe('worker Gemini Helium + Cloudflare AI fallback', () => {
+  const createMockEnv = (
+    oOverrides: Partial<Env> = {}
+  ): { oEnv: Env; fnAiRun: ReturnType<typeof vi.fn> } => {
+    const fnAiRun = vi.fn().mockResolvedValue({ response: 'Cloudflare fallback answer' });
+    const oEnv = {
+      AI: { run: fnAiRun } as unknown as Ai,
+      DB: {} as D1Database,
+      ...oOverrides,
+    } as Env;
+    return { oEnv, fnAiRun };
+  };
+
+  it('resolves GEMINI_API_KEY from Cloudflare Secrets Store binding or string secret', async () => {
+    const { oEnv: oStoreEnv } = createMockEnv({
+      GEMINI_API_KEY: { get: vi.fn().mockResolvedValue('  AIza-store-key  ') },
+    });
+    expect(await resolveGeminiApiKey(oStoreEnv)).toBe('AIza-store-key');
+
+    const { oEnv: oStringEnv } = createMockEnv({ GEMINI_API_KEY: 'AIza-string-key' });
+    expect(await resolveGeminiApiKey(oStringEnv)).toBe('AIza-string-key');
+
+    const { oEnv: oPlaceholderEnv } = createMockEnv({
+      GEMINI_API_KEY: 'REPLACE_WITH_YOUR_KEY',
+    });
+    expect(await resolveGeminiApiKey(oPlaceholderEnv)).toBeNull();
+  });
+
+  it('builds Gemini generateContent body and strips thought parts when extracting text', () => {
+    const oBody = buildGeminiGenerateContentBody(
+      [
+        { role: 'system', content: 'Ground answers in archive.' },
+        { role: 'user', content: 'First Q' },
+        { role: 'assistant', content: 'First A' },
+        { role: 'user', content: 'Follow up' },
+      ],
+      2048,
+      'low'
+    );
+
+    expect(oBody.systemInstruction).toEqual({
+      parts: [{ text: 'Ground answers in archive.' }],
+    });
+    expect(oBody.contents).toEqual([
+      { role: 'user', parts: [{ text: 'First Q' }] },
+      { role: 'model', parts: [{ text: 'First A' }] },
+      { role: 'user', parts: [{ text: 'Follow up' }] },
+    ]);
+    expect(oBody.generationConfig).toEqual({
+      maxOutputTokens: 2048,
+      thinkingConfig: { thinkingLevel: 'low' },
+    });
+
+    const sExtracted = extractGeminiText({
+      candidates: [
+        {
+          content: {
+            parts: [
+              { thought: true, text: 'internal reasoning' },
+              { text: 'Use ' },
+              { text: 'Parse JSON.' },
+            ],
+          },
+        },
+      ],
+    });
+    expect(sExtracted).toBe('Use Parse JSON.');
+  });
+
+  it('uses Google Gemini Helium first when Secrets Store key is configured', async () => {
+    const fnFetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [{ text: 'Helium grounded answer' }],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+
+    const { oEnv, fnAiRun } = createMockEnv({
+      GEMINI_API_KEY: { get: vi.fn().mockResolvedValue('AIza-test-key') },
+    });
+
+    const oResult = await generateWithHeliumFallback(oEnv, {
+      messages: [
+        { role: 'system', content: 'System prompt' },
+        { role: 'user', content: 'How do child flows work?' },
+      ],
+      maxTokens: 900,
+      temperature: 0.2,
+      cloudflarePrimaryModel: '@cf/meta/llama-3.1-8b-instruct-fp8',
+      cloudflareFallbackModel: '@cf/meta/llama-4-scout-17b-16e-instruct',
+    });
+
+    expect(oResult.providerUsed).toBe('google-helium');
+    expect(oResult.modelUsed).toBe('gemini-helium');
+    expect(oResult.text).toBe('Helium grounded answer');
+    expect(fnAiRun).not.toHaveBeenCalled();
+    expect(fnFetch).toHaveBeenCalledTimes(1);
+    const [sCalledUrl, oFetchInit] = fnFetch.mock.calls[0];
+    expect(sCalledUrl).toBe(
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-helium:generateContent'
+    );
+    expect((oFetchInit?.headers as Record<string, string>)['x-goog-api-key']).toBe('AIza-test-key');
+  });
+
+  it('flips to Cloudflare Workers AI when Gemini Helium returns an HTTP error', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ error: { message: 'Quota exceeded' } }), { status: 429 })
+    );
+
+    const { oEnv, fnAiRun } = createMockEnv({
+      GEMINI_API_KEY: { get: vi.fn().mockResolvedValue('AIza-test-key') },
+    });
+
+    const oResult = await generateWithHeliumFallback(oEnv, {
+      messages: [{ role: 'user', content: 'Test question' }],
+      maxTokens: 900,
+      temperature: 0.2,
+      cloudflarePrimaryModel: '@cf/meta/llama-3.1-8b-instruct-fp8',
+      cloudflareFallbackModel: '@cf/meta/llama-4-scout-17b-16e-instruct',
+    });
+
+    expect(oResult.providerUsed).toBe('cloudflare-workers-ai');
+    expect(oResult.modelUsed).toBe('@cf/meta/llama-3.1-8b-instruct-fp8');
+    expect(oResult.text).toBe('Cloudflare fallback answer');
+    expect(oResult.fallbackReason).toContain('HTTP 429');
+    expect(fnAiRun).toHaveBeenCalledTimes(1);
+  });
+
+  it('flips to Cloudflare Workers AI when Secrets Store get() throws or key is missing', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const fnFetch = vi.spyOn(globalThis, 'fetch');
+
+    const { oEnv, fnAiRun } = createMockEnv({
+      GEMINI_API_KEY: { get: vi.fn().mockRejectedValue(new Error('Secrets Store unavailable')) },
+    });
+
+    const oResult = await generateWithHeliumFallback(oEnv, {
+      messages: [{ role: 'user', content: 'Test question' }],
+      maxTokens: 900,
+      temperature: 0.2,
+      cloudflarePrimaryModel: '@cf/meta/llama-3.1-8b-instruct-fp8',
+    });
+
+    expect(oResult.providerUsed).toBe('cloudflare-workers-ai');
+    expect(oResult.text).toBe('Cloudflare fallback answer');
+    expect(fnFetch).not.toHaveBeenCalled();
+    expect(fnAiRun).toHaveBeenCalledTimes(1);
   });
 });

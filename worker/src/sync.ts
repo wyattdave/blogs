@@ -1,9 +1,12 @@
+import { DEFAULT_GEMINI_MODEL, extractAiText, generateWithHeliumFallback } from './ai';
 import type {
   DevToArticleDetail,
   DevToArticleSummary,
   Env,
   SyncRunResult,
 } from './types';
+
+export { extractAiText };
 
 const DEFAULT_USERNAME = 'wyattdave';
 const DEFAULT_USER_AGENT = 'wyattdave-blog-bot/1.0';
@@ -148,23 +151,6 @@ export const fetchRemoteArticleDetail = async (
   return oArticle;
 };
 
-export const extractAiText = (oAiResult: unknown): string => {
-  if (typeof oAiResult === 'string') {
-    return oAiResult;
-  }
-  if (oAiResult && typeof oAiResult === 'object') {
-    const oRecord = oAiResult as Record<string, unknown>;
-    if (typeof oRecord.response === 'string') {
-      return oRecord.response;
-    }
-    const aChoices = oRecord.choices as Array<{ message?: { content?: string } }> | undefined;
-    if (Array.isArray(aChoices) && typeof aChoices[0]?.message?.content === 'string') {
-      return aChoices[0].message.content;
-    }
-  }
-  return '';
-};
-
 export const parseEnrichmentJson = (
   sRawResponse: string,
   sFallbackDescription: string,
@@ -213,6 +199,7 @@ const enrichArticleWithAi = async (
   aTags: string[]
 ): Promise<EnrichmentOutput> => {
   const sModel = oEnv.INDEX_MODEL || DEFAULT_INDEX_MODEL;
+  const sGeminiModel = oEnv.GEMINI_INDEX_MODEL || oEnv.GEMINI_MODEL || DEFAULT_GEMINI_MODEL;
   const sCleanedBody = cleanMarkdownForEnrichment(oArticle.body_markdown || '');
 
   const sSystemPrompt = [
@@ -231,16 +218,18 @@ const enrichArticleWithAi = async (
   ].join('\n');
 
   try {
-    const oAiResult = await oEnv.AI.run(sModel as keyof AiModels, {
+    const oGeneration = await generateWithHeliumFallback(oEnv, {
       messages: [
         { role: 'system', content: sSystemPrompt },
         { role: 'user', content: sUserPrompt },
       ],
-      max_tokens: 450,
+      maxTokens: 450,
       temperature: 0.1,
+      geminiModel: sGeminiModel,
+      geminiThinkingLevel: 'minimal',
+      cloudflarePrimaryModel: sModel,
     });
-    const sRawText = extractAiText(oAiResult);
-    return parseEnrichmentJson(sRawText, oArticle.description || oArticle.title, aTags);
+    return parseEnrichmentJson(oGeneration.text, oArticle.description || oArticle.title, aTags);
   } catch {
     return {
       summary: (oArticle.description || oArticle.title).trim(),

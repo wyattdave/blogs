@@ -11,6 +11,9 @@ binding = "ASSETS"
 DEVTO_USERNAME = "wyattdave"
 DEVTO_USER_AGENT = "wyattdave-blog-bot/1.0"
 SYNC_BATCH_LIMIT = "12"
+GEMINI_MODEL = "gemini-helium"
+GEMINI_INDEX_MODEL = "gemini-helium"
+GEMINI_THINKING_LEVEL = "low"
 INDEX_MODEL = "@cf/meta/llama-3.2-3b-instruct"
 CHAT_MODEL = "@cf/meta/llama-3.1-8b-instruct-fp8"
 CHAT_FALLBACK_MODEL = "@cf/meta/llama-4-scout-17b-16e-instruct"
@@ -22,6 +25,16 @@ binding = "AI"
 binding = "DB"
 database_name = "wyattdave-blogs"
 database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+
+# Cloudflare Secrets Store (key vault) binding for Google Gemini Helium API key.
+# Create your secret once in the Cloudflare dashboard or via Wrangler:
+#   npx --workspace=worker wrangler secrets-store store list
+#   npx --workspace=worker wrangler secrets-store secret create <STORE_ID> --name GEMINI_API_KEY --scopes workers --remote
+# Then replace store_id below (or omit this block if using per-Worker `wrangler secret put GEMINI_API_KEY`).
+[[secrets_store_secrets]]
+binding = "GEMINI_API_KEY"
+store_id = "REPLACE_WITH_YOUR_SECRETS_STORE_ID"
+secret_name = "GEMINI_API_KEY"
 
 [triggers]
 crons = ["0 3 * * *"]
