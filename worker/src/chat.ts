@@ -64,8 +64,13 @@ const normalizeTerm = (term: string): string =>
 const tokenize = (text: string): Set<string> =>
   new Set((text.toLowerCase().match(/[a-z0-9]+/g) || []).map(normalizeTerm));
 
-const getTopicTerms = (question: string): string[] =>
-  [...new Set(extractSearchTerms(stripPlatformTopics(question)).map(normalizeTerm))];
+// Product-identity questions ("What is Dataverse?") lose their only topic term after product
+// names are stripped, so fall back to the unstripped terms when stripping empties the list.
+const getTopicTerms = (question: string): string[] => {
+  const strippedTerms = [...new Set(extractSearchTerms(stripPlatformTopics(question)).map(normalizeTerm))];
+  if (strippedTerms.length) return strippedTerms;
+  return [...new Set(extractSearchTerms(question).map(normalizeTerm))];
+};
 
 const normalizeTitle = (value: string): string =>
   value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();

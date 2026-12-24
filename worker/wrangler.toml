@@ -30,5 +30,11 @@ name = "CHAT_RATE_LIMIT"
 namespace_id = "6011"
 simple = { limit = 12, period = 60 }
 
+# Cloudflare Secrets Store (key vault) binding for Google Gemini API key.
+[[secrets_store_secrets]]
+binding = "GEMINI_API_KEY"
+store_id = "494d8b68c00f4d9aaf56066f25a83d08"
+secret_name = "GEMINI_API_KEY"
+
 [triggers]
 crons = ["0 3 * * *"]
