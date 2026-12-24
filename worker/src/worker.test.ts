@@ -5,7 +5,7 @@ import {
   generateWithHeliumFallback,
   resolveGeminiApiKey,
 } from './ai';
-import { assembleArticleContext, buildRetrievalQuery, handleChatTurn, validateChatPayload } from './chat';
+import { assembleArticleContext, handleChatTurn, validateChatPayload } from './chat';
 import { buildFtsQuery, extractSearchTerms } from './search';
 import { cleanMarkdownForEnrichment, hasArticleChanged, parseEnrichmentJson, runBlogSync } from './sync';
 import worker from './index';

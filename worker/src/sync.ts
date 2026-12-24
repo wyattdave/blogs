@@ -11,6 +11,13 @@ export { extractAiText };
 
 const DEFAULT_USER_AGENT = 'wyattdave-blog-bot/1.0';
 const DEFAULT_BATCH_LIMIT = 12;
+const DEFAULT_INDEX_MODEL = '@cf/meta/llama-3.2-3b-instruct';
+const MAX_MARKDOWN_FOR_ENRICHMENT = 10000;
+
+export interface EnrichmentOutput {
+  summary: string;
+  keywords: string[];
+}
 const FETCH_DELAY_MS = 350;
 
 interface StoredSyncStamp {
@@ -19,6 +26,19 @@ interface StoredSyncStamp {
   edited_at: string | null;
 }
 
+export const cleanMarkdownForEnrichment = (sMarkdown: string): string => {
+  const sWithoutImages = sMarkdown
+    .replace(/!\[([^\]]*)\]\([^)]+\)/g, (_, sAlt: string) => (sAlt ? `[Image: ${sAlt}]` : ''))
+    .replace(/<img\b[^>]*>/gi, '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+
+  if (sWithoutImages.length <= MAX_MARKDOWN_FOR_ENRICHMENT) {
+    return sWithoutImages;
+  }
+  return `${sWithoutImages.slice(0, MAX_MARKDOWN_FOR_ENRICHMENT)}\n\n[Truncated for summary generation]`;
+};
 export const delayMilliseconds = (iMilliseconds: number): Promise<void> =>
   new Promise((fnResolve) => {
     setTimeout(fnResolve, iMilliseconds);

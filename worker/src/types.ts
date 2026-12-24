@@ -11,6 +11,8 @@ export interface Env {
   DEVTO_USER_AGENT?: string;
   SYNC_BATCH_LIMIT?: string;
   CHAT_MODEL?: string;
+  CHAT_FALLBACK_MODEL?: string;
+  INDEX_MODEL?: string;
   CHAT_RATE_LIMIT: RateLimit;
 }
 
@@ -50,8 +52,14 @@ export interface SearchArticleMatch extends StoredArticle {
   rank: number;
 }
 
+export interface ChatHistoryTurn {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
 export interface ChatRequestPayload {
   message: string;
+  history?: ChatHistoryTurn[];
 }
 
 export interface ChatSourceCitation {

@@ -10,6 +10,7 @@ import type {
 } from './types';
 
 const DEFAULT_CHAT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+const DEFAULT_FALLBACK_MODEL = '@cf/meta/llama-4-scout-17b-16e-instruct';
 const MAX_MESSAGE_LENGTH = 1000;
 const MAX_CONTEXT_ARTICLES = 4;
 const MAX_CONTEXT_CHARS = 12000;
@@ -160,6 +161,7 @@ const createNoMatch = (modelUsed = 'none', matchedCount = 0): ChatResponsePayloa
   excerpts: [],
   sources: [],
   modelUsed,
+  providerUsed: 'none' as const,
   matchedCount,
 });
 
@@ -183,6 +185,7 @@ const formatBlogList = (articles: SearchArticleMatch[], heading: string): ChatRe
     excerpts: [],
     sources: listed.map(toCitation),
     modelUsed: 'none',
+    providerUsed: 'none',
     matchedCount: articles.length,
   };
 };
@@ -241,7 +244,6 @@ export const handleChatTurn = async (
   const articleContext = assembleArticleContext(contextArticles);
   const messages: AiChatMessage[] = [
     { role: 'system', content: SYSTEM_PROMPT },
-    ...(payload.history ?? []).map((turn) => ({ role: turn.role, content: turn.content })),
     {
       role: 'user',
       content: [
