@@ -3,15 +3,18 @@ import {
   buildGeminiGenerateContentBody,
   extractGeminiText,
   generateWithHeliumFallback,
+  isGeminiInQuotaCooldown,
+  resetGeminiQuotaCooldown,
   resolveGeminiApiKey,
 } from './ai';
-import { assembleArticleContext, handleChatTurn, validateChatPayload } from './chat';
+import { assembleArticleContext, handleChatTurn, parsePrePromptJson, validateChatPayload } from './chat';
 import { buildFtsQuery, extractSearchTerms } from './search';
 import { cleanMarkdownForEnrichment, hasArticleChanged, parseEnrichmentJson, runBlogSync } from './sync';
 import worker from './index';
 import type { Env, SearchArticleMatch } from './types';
 
 afterEach(() => {
+  resetGeminiQuotaCooldown();
   vi.restoreAllMocks();
 });
 
@@ -431,5 +434,135 @@ describe('worker Gemini Helium + Cloudflare AI fallback', () => {
     expect(oResult.text).toBe('Cloudflare fallback answer');
     expect(fnFetch).not.toHaveBeenCalled();
     expect(fnAiRun).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Gemini pre-prompt cleanup and quota protection', () => {
+  const createGeminiJsonResponse = (sText: string, iStatus = 200): Response =>
+    new Response(
+      JSON.stringify({
+        candidates: [
+          {
+            content: {
+              parts: [{ text: sText }],
+            },
+          },
+        ],
+      }),
+      { status: iStatus, headers: { 'Content-Type': 'application/json' } }
+    );
+
+  it('parses pre-prompt JSON with optional markdown fences and deduplicates keywords', () => {
+    const oParsed = parsePrePromptJson(
+      ['```json', '{"cleanedPrompt":"How do I use child agents in Copilot Studio?","keywords":["child agents","Copilot Studio","child agents"]}', '```'].join('\n'),
+      'how do i use chld agnts in copiot studo'
+    );
+    expect(oParsed).toEqual({
+      cleanedPrompt: 'How do I use child agents in Copilot Studio?',
+      keywords: ['child agents', 'Copilot Studio'],
+    });
+    expect(parsePrePromptJson('not json', 'raw query')).toBeNull();
+  });
+
+  it('runs a small Gemini pre-prompt to fix spelling and extract keywords when Gemini is available', async () => {
+    const fnFetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        createGeminiJsonResponse(
+          JSON.stringify({
+            cleanedPrompt: 'When should I use child agents in Copilot Studio?',
+            keywords: ['child agents', 'Copilot Studio'],
+          })
+        )
+      )
+      .mockResolvedValueOnce(
+        createGeminiJsonResponse(
+          'Use child agents for reusable tools. [Copilot Studio - When to use Child Agents](https://dev.to/wyattdave/child-agents)'
+        )
+      );
+
+    const aBoundArgs: unknown[][] = [];
+    const all = vi.fn().mockResolvedValue({ success: true, results: [article] });
+    const bind = vi.fn((...aArgs: unknown[]) => {
+      aBoundArgs.push(aArgs);
+      return { all };
+    });
+    const prepare = vi.fn().mockReturnValue({ bind });
+    const ai = vi.fn();
+    const oEnv = {
+      DB: { prepare },
+      AI: { run: ai },
+      GEMINI_API_KEY: 'AIza-preprompt-key',
+    } as unknown as Env;
+
+    const oResponse = await handleChatTurn(oEnv, {
+      message: 'when shoud i use chld agnts in copiot studo?',
+    });
+
+    expect(oResponse.providerUsed).toBe('google-helium');
+    expect(oResponse.sources.map((oSource) => oSource.id)).toEqual([9]);
+    expect(oResponse.answer).toContain('https://dev.to/wyattdave/child-agents');
+    expect(ai).not.toHaveBeenCalled();
+    expect(fnFetch).toHaveBeenCalledTimes(2);
+
+    // Pre-prompt uses minimal thinking and small output budget.
+    const oPrePromptBody = JSON.parse(String(fnFetch.mock.calls[0][1]?.body)) as {
+      generationConfig: { maxOutputTokens: number; thinkingConfig: { thinkingLevel: string } };
+    };
+    expect(oPrePromptBody.generationConfig.thinkingConfig.thinkingLevel).toBe('minimal');
+    expect(oPrePromptBody.generationConfig.maxOutputTokens).toBe(256);
+
+    // FTS search received the typo-corrected keywords.
+    expect(String(aBoundArgs[0]?.[0] || '')).toContain('"child"*');
+    expect(String(aBoundArgs[0]?.[0] || '')).toContain('"agents"*');
+
+    // Main answer prompt received the cleaned question.
+    const oMainBody = JSON.parse(String(fnFetch.mock.calls[1][1]?.body)) as {
+      contents: Array<{ parts: Array<{ text: string }> }>;
+    };
+    expect(oMainBody.contents[0].parts[0].text).toContain(
+      'Question: When should I use child agents in Copilot Studio?'
+    );
+  });
+
+  it('skips pre-prompt and uses Workers AI directly without calling Gemini again when Gemini quota runs out', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const fnFetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(
+        new Response(JSON.stringify({ error: { message: 'RESOURCE_EXHAUSTED: Quota exceeded' } }), {
+          status: 429,
+        })
+      );
+
+    const { env, ai } = mockEnv([article]);
+    const oQuotaEnv = {
+      ...env,
+      GEMINI_API_KEY: 'AIza-quota-key',
+    } as Env;
+
+    // First turn: pre-prompt hits HTTP 429 -> activates quota cooldown -> skips Gemini for main generation too.
+    const oFirstResponse = await handleChatTurn(oQuotaEnv, { message: question });
+    expect(oFirstResponse.providerUsed).toBe('cloudflare-workers-ai');
+    expect(oFirstResponse.sources.map((oSource) => oSource.id)).toEqual([9]);
+    expect(fnFetch).toHaveBeenCalledTimes(1);
+    expect(ai).toHaveBeenCalledTimes(1);
+    expect(isGeminiInQuotaCooldown()).toBe(true);
+
+    // Second turn while Gemini is out of quota: does NOT run pre-prompt or call Gemini at all.
+    const oSecondResponse = await handleChatTurn(oQuotaEnv, { message: question });
+    expect(oSecondResponse.providerUsed).toBe('cloudflare-workers-ai');
+    expect(fnFetch).toHaveBeenCalledTimes(1);
+    expect(ai).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not call Workers AI for pre-prompt when Gemini API key is not configured', async () => {
+    const fnFetch = vi.spyOn(globalThis, 'fetch');
+    const { env, ai } = mockEnv([article]);
+
+    const oResponse = await handleChatTurn(env, { message: question });
+    expect(oResponse.providerUsed).toBe('cloudflare-workers-ai');
+    expect(fnFetch).not.toHaveBeenCalled();
+    expect(ai).toHaveBeenCalledTimes(1);
   });
 });

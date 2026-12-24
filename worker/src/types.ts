@@ -5,6 +5,7 @@ export interface Env {
   ADMIN_SECRET?: string;
   GEMINI_API_KEY?: SecretsStoreSecret | string;
   GEMINI_MODEL?: string;
+  GEMINI_PRE_PROMPT_MODEL?: string;
   GEMINI_INDEX_MODEL?: string;
   GEMINI_THINKING_LEVEL?: string;
   GEMINI_API_BASE_URL?: string;

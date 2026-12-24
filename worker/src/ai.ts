@@ -13,6 +13,8 @@ export interface AiGenerationOptions {
   geminiThinkingLevel?: string;
   cloudflarePrimaryModel: string;
   cloudflareFallbackModel?: string;
+  skipGemini?: boolean;
+  geminiSkipReason?: string;
 }
 
 export interface AiGenerationResult {
@@ -22,11 +24,52 @@ export interface AiGenerationResult {
   fallbackReason?: string;
 }
 
+export interface GeminiOnlyOptions {
+  messages: AiChatMessage[];
+  maxTokens: number;
+  geminiModel?: string;
+  geminiThinkingLevel?: string;
+  timeoutMs?: number;
+}
+
+export interface GeminiOnlyResult {
+  ok: boolean;
+  text: string;
+  modelUsed: string;
+  quotaExhausted: boolean;
+  errorReason?: string;
+}
+
 export const DEFAULT_GEMINI_MODEL = 'gemini-helium';
 const DEFAULT_GEMINI_API_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta';
 const DEFAULT_GEMINI_THINKING_LEVEL = 'low';
 const GEMINI_TIMEOUT_MS = 20000;
+const GEMINI_QUOTA_COOLDOWN_MS = 5 * 60 * 1000;
 const VALID_THINKING_LEVELS = new Set(['minimal', 'low', 'medium', 'high', 'xhigh']);
+
+let iGeminiCooldownUntilMs = 0;
+
+export const resetGeminiQuotaCooldown = (): void => {
+  iGeminiCooldownUntilMs = 0;
+};
+
+export const isGeminiInQuotaCooldown = (iNowMs = Date.now()): boolean =>
+  iNowMs < iGeminiCooldownUntilMs;
+
+export const markGeminiQuotaExhausted = (iNowMs = Date.now()): void => {
+  iGeminiCooldownUntilMs = iNowMs + GEMINI_QUOTA_COOLDOWN_MS;
+};
+
+export const isGeminiQuotaErrorMessage = (sMessage: string): boolean => {
+  const sLower = sMessage.toLowerCase();
+  return (
+    sLower.includes('http 429') ||
+    sLower.includes('resource_exhausted') ||
+    sLower.includes('quota') ||
+    sLower.includes('rate limit') ||
+    sLower.includes('too many requests')
+  );
+};
 
 const isSecretsStoreBinding = (oValue: unknown): oValue is SecretsStoreSecret =>
   Boolean(oValue && typeof oValue === 'object' && typeof (oValue as SecretsStoreSecret).get === 'function');
@@ -148,17 +191,21 @@ const callGeminiHelium = async (
   sModel: string,
   aMessages: AiChatMessage[],
   iMaxTokens: number,
-  sThinkingLevel: string
+  sThinkingLevel: string,
+  iTimeoutMs = GEMINI_TIMEOUT_MS,
+  bUseMinHeadroom = true
 ): Promise<string> => {
   const sBaseUrl = (oEnv.GEMINI_API_BASE_URL || DEFAULT_GEMINI_API_BASE_URL).replace(/\/+$/, '');
   const sEndpoint = `${sBaseUrl}/models/${encodeURIComponent(sModel)}:generateContent`;
 
   // Give thinking models headroom so thought tokens do not starve the visible answer.
-  const iGeminiMaxTokens = Math.max(iMaxTokens * 2, 2048);
+  const iGeminiMaxTokens = bUseMinHeadroom
+    ? Math.max(iMaxTokens * 2, 2048)
+    : Math.max(iMaxTokens, 256);
   const oRequestBody = buildGeminiGenerateContentBody(aMessages, iGeminiMaxTokens, sThinkingLevel);
 
   const oController = new AbortController();
-  const iTimerId = setTimeout(() => oController.abort(), GEMINI_TIMEOUT_MS);
+  const iTimerId = setTimeout(() => oController.abort(), iTimeoutMs);
 
   try {
     const oResponse = await fetch(sEndpoint, {
@@ -187,6 +234,73 @@ const callGeminiHelium = async (
     return sText;
   } finally {
     clearTimeout(iTimerId);
+  }
+};
+
+export const tryGenerateWithGeminiOnly = async (
+  oEnv: Env,
+  oOptions: GeminiOnlyOptions
+): Promise<GeminiOnlyResult> => {
+  const sGeminiModel = oOptions.geminiModel || oEnv.GEMINI_MODEL || DEFAULT_GEMINI_MODEL;
+
+  if (isGeminiInQuotaCooldown()) {
+    return {
+      ok: false,
+      text: '',
+      modelUsed: sGeminiModel,
+      quotaExhausted: true,
+      errorReason: 'Gemini free-tier quota cooldown active.',
+    };
+  }
+
+  const sGeminiKey = await resolveGeminiApiKey(oEnv);
+  if (!sGeminiKey) {
+    return {
+      ok: false,
+      text: '',
+      modelUsed: sGeminiModel,
+      quotaExhausted: false,
+      errorReason: 'GEMINI_API_KEY is not configured.',
+    };
+  }
+
+  const sThinkingLevel = oOptions.geminiThinkingLevel || 'minimal';
+
+  try {
+    const sText = await callGeminiHelium(
+      oEnv,
+      sGeminiKey,
+      sGeminiModel,
+      oOptions.messages,
+      oOptions.maxTokens,
+      sThinkingLevel,
+      oOptions.timeoutMs ?? 8000,
+      false
+    );
+    return {
+      ok: true,
+      text: sText,
+      modelUsed: sGeminiModel,
+      quotaExhausted: false,
+    };
+  } catch (oGeminiError) {
+    const sErrorReason =
+      oGeminiError instanceof Error ? oGeminiError.message : String(oGeminiError);
+    const bQuotaExhausted = isGeminiQuotaErrorMessage(sErrorReason);
+    if (bQuotaExhausted) {
+      markGeminiQuotaExhausted();
+    }
+    console.warn(
+      `Google Gemini pre-prompt (${sGeminiModel}) skipped/failed:`,
+      sErrorReason
+    );
+    return {
+      ok: false,
+      text: '',
+      modelUsed: sGeminiModel,
+      quotaExhausted: bQuotaExhausted,
+      errorReason: sErrorReason,
+    };
   }
 };
 
@@ -234,31 +348,42 @@ export const generateWithHeliumFallback = async (
   const sThinkingLevel =
     oOptions.geminiThinkingLevel || oEnv.GEMINI_THINKING_LEVEL || DEFAULT_GEMINI_THINKING_LEVEL;
 
-  let sFallbackReason: string | undefined;
-  const sGeminiKey = await resolveGeminiApiKey(oEnv);
+  let sFallbackReason: string | undefined = oOptions.geminiSkipReason;
+  const bSkipGemini = Boolean(oOptions.skipGemini) || isGeminiInQuotaCooldown();
 
-  if (sGeminiKey) {
-    try {
-      const sText = await callGeminiHelium(
-        oEnv,
-        sGeminiKey,
-        sGeminiModel,
-        oOptions.messages,
-        oOptions.maxTokens,
-        sThinkingLevel
-      );
-      return {
-        text: sText,
-        modelUsed: sGeminiModel,
-        providerUsed: 'google-helium',
-      };
-    } catch (oGeminiError) {
-      sFallbackReason =
-        oGeminiError instanceof Error ? oGeminiError.message : String(oGeminiError);
-      console.warn(
-        `Google Gemini Helium (${sGeminiModel}) failed; falling back to Cloudflare Workers AI:`,
-        sFallbackReason
-      );
+  if (bSkipGemini && !sFallbackReason) {
+    sFallbackReason = 'Gemini free-tier quota cooldown active.';
+  }
+
+  if (!bSkipGemini) {
+    const sGeminiKey = await resolveGeminiApiKey(oEnv);
+
+    if (sGeminiKey) {
+      try {
+        const sText = await callGeminiHelium(
+          oEnv,
+          sGeminiKey,
+          sGeminiModel,
+          oOptions.messages,
+          oOptions.maxTokens,
+          sThinkingLevel
+        );
+        return {
+          text: sText,
+          modelUsed: sGeminiModel,
+          providerUsed: 'google-helium',
+        };
+      } catch (oGeminiError) {
+        sFallbackReason =
+          oGeminiError instanceof Error ? oGeminiError.message : String(oGeminiError);
+        if (isGeminiQuotaErrorMessage(sFallbackReason)) {
+          markGeminiQuotaExhausted();
+        }
+        console.warn(
+          `Google Gemini Helium (${sGeminiModel}) failed; falling back to Cloudflare Workers AI:`,
+          sFallbackReason
+        );
+      }
     }
   }
 
